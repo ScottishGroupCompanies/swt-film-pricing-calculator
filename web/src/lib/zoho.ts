@@ -26,6 +26,7 @@ import { singleFlight, zohoFetch } from "./zohoTransport";
 import { booksSalespersonRows, matchBooksSalesperson, stageValueToSend } from "@/config/reps";
 import { zohoCallAuth } from "./zohoCallContext";
 import { ZohoReconnectError, connectOAuthClient, orgOAuthClient, zohoAccountsOrigin, zohoRefreshIsRevoked } from "./zohoOAuth";
+import { assignInstallationNotes } from "./installationNotes";
 import { crmOwner, resolveOpportunityStage } from "./opportunityStage";
 import { matchUserIdByEmail } from "./zohoOwners";
 
@@ -443,6 +444,11 @@ export function buildDealRecord(deal: {
   installationCity?: string;
   installationState?: string;
   installationZip?: string;
+  /**
+   * Window quantity, size, and film for every line. Stored on
+   * DEAL_INSTALLATION_NOTES_FIELD (Installation Notes). Not a Zoho Note.
+   */
+  installationNotes?: string;
 }): ZohoCRMRecord {
   const record: ZohoCRMRecord = {
     Deal_Name: deal.dealName,
@@ -457,6 +463,7 @@ export function buildDealRecord(deal: {
   if (deal.installationCity) record.Installation_City = deal.installationCity;
   if (deal.installationState) record.Installation_State = deal.installationState;
   if (deal.installationZip) record.Installation_Zip = deal.installationZip;
+  assignInstallationNotes(record, deal.installationNotes);
   const dealOwner = crmOwner(deal.ownerZohoUserId);
   if (dealOwner) record.Owner = dealOwner;
   return record;
@@ -483,6 +490,8 @@ export async function createDeal(deal: {
   installationCity?: string;
   installationState?: string;
   installationZip?: string;
+  /** Film sizes and quantities. See buildDealRecord. */
+  installationNotes?: string;
 }): Promise<{ id: string; record: ZohoCRMRecord; opportunityNumber: string | null }> {
   const record = buildDealRecord(deal);
   const result = await crmApiCall("POST", "/Deals", { data: [record] }) as {
