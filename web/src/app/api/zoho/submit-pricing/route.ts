@@ -3,8 +3,9 @@
  * 
  * Receives pricing data from the calculator, then:
  * 1. Creates or finds a Contact in Zoho CRM
- * 2. Creates a Deal (Opportunity) linked to that contact
- * 3. Adds a note with full pricing breakdown
+ * 2. Creates a Deal (Opportunity) linked to that contact.
+ *    Film sizes and quantities go on the Deal's Installation Notes field.
+ * 3. Adds a note with the pricing breakdown (no window sizes or film codes)
  * 4. Appends a row to Zoho Sheet with line-item data
  * 
  * Returns: { success, contactId, dealId, sheetRowAdded, errors[] }
@@ -19,6 +20,8 @@ import {
 import { getSessionUserId } from "@/lib/sessionCookies";
 import { findUserById } from "@/lib/auth";
 import { additionalChargeHeading } from "@/lib/additionalCharges";
+import { buildDealPricingNote } from "@/lib/dealPricingNote";
+import { buildInstallationNotes } from "@/lib/installationNotes";
 import { INSTALL_ONLY_RATE_PER_SQ_FT } from "@/lib/pricingData";
 import { zohoSubmitResult } from "@/lib/zohoSubmitResult";
 import { resolveDealOwner } from "@/lib/zohoOwners";
@@ -353,6 +356,7 @@ async function submitPricing(body: SubmitPricingRequest) {
       const stage = resolveOpportunityStage(body.opportunityStage);
       const dealDescription = buildDealDescription({ ...body, opportunityStage: stage });
       const { city: installCity, state: installState, zip: installZip } = parseCityStateZip(body.cityStateZip);
+      const installationNotes = buildInstallationNotes(body.lines);
 
       const dealResult = await createDeal({
         dealName,
@@ -368,14 +372,16 @@ async function submitPricing(body: SubmitPricingRequest) {
         installationCity: installCity,
         installationState: installState,
         installationZip: installZip,
+        installationNotes,
       });
 
       results.dealId = dealResult.id;
       results.opportunityNumber = dealResult.opportunityNumber;
 
-      // ── 3a. Add detailed note to the deal ───────────────────────────
+      // Pricing, fees, and commission stay on the Note. Quantity, size,
+      // and film for every window are on Installation Notes instead.
       try {
-        const noteContent = buildNoteContent(body);
+        const noteContent = buildDealPricingNote(body);
         await addNote(dealResult.id, "Deals", `Pricing Detail — ${body.date}`, noteContent);
         results.noteAdded = true;
       } catch (e) {
@@ -478,47 +484,6 @@ ${data.installOnly ? "Film material: $0.00\n" : ""}Film Total: ${fmt$(data.total
 ${data.bulkDiscount && data.bulkDiscount > 0 ? `${data.bulkDiscountLabel || "Bulk film discount"}: −${fmt$(data.bulkDiscount)}\n` : ""}Total Cost: ${fmt$(data.totalCost ?? data.total)}
 ${data.chargedToClient != null ? `Charged to Client: ${fmt$(data.chargedToClient)}` : ""}
 ${data.totalCommission != null ? `Commission: ${fmt$(data.totalCommission)}` : ""}`;
-}
-
-function buildNoteContent(data: SubmitPricingRequest): string {
-  const lines = data.lines.map((l) =>
-    `${l.desc}: ${l.dims} qty ${l.qty}
-  Film: ${l.film} (${l.brand})
-  Group ${l.pg} · ${l.psf != null ? "$" + l.psf.toFixed(2) + "/SF" : "—"}
-  Roll: ${l.rollW}" | Actual: ${l.actualSF.toFixed(2)} SF | Charged: ${l.chargedSF.toFixed(2)} SF | Waste: ${l.wastageSF.toFixed(2)} SF
-  Line Total: ${fmt$(l.lineTotal)}
-`
-  ).join("\n");
-
-  const chargeLines = (data.additionalCharges || [])
-    .filter((charge) => charge.amount !== 0)
-    .map((charge) => `  ${additionalChargeHeading(charge)} — ${fmt$(charge.amount)}`)
-    .join("\n");
-
-  return `PRICING DETAIL — ${data.date}
-${data.installOnly ? `INSTALL ONLY — customer supplies the film. Installation labor is $${INSTALL_ONLY_RATE_PER_SQ_FT.toFixed(2)} per exact square foot. No film material charge.\n` : ""}
-Customer: ${data.customer}
-Address: ${data.address}${data.cityStateZip ? `, ${data.cityStateZip}` : ""}
-${data.phone ? `Phone: ${data.phone}\n` : ""}${data.email ? `Email: ${data.email}\n` : ""}User: ${data.userName} (${data.userLoc})
-
-LINE ITEMS:
-${lines}
-
-SUMMARY:
-  Actual SF: ${data.totalActual.toFixed(2)}
-  Charged SF: ${data.totalCharged.toFixed(2)}
-  Subtotal: ${fmt$(data.subtotal)}
-${data.minAdj > 0 ? `  Min adjustment: +${fmt$(data.minAdj)}\n` : ""}  Film Total: ${fmt$(data.total)}
-${data.chargedToClient != null ? `  Charged to client: ${fmt$(data.chargedToClient)}\n  Difference: ${fmt$(data.difference)}` : ""}
-
-ADJUSTMENTS:
-${data.installOnly ? "  Film material: $0.00\n" : ""}${data.bulkDiscount && data.bulkDiscount > 0 ? `  ${data.bulkDiscountLabel || "Bulk film discount"}: −${fmt$(data.bulkDiscount)}\n` : ""}${data.discount && data.discount > 0 ? `  Discount: −${fmt$(data.discount)}\n` : ""}${chargeLines ? `${chargeLines}\n` : ""}${data.feeAmount != null ? `  Fee (${data.feePct ?? 4}%): +${fmt$(data.feeAmount)}\n` : ""}  Total Cost: ${fmt$(data.totalCost ?? data.total)}
-${data.deposit && data.deposit > 0 ? `  Deposit: −${fmt$(data.deposit)}\n  Balance Due: ${fmt$(data.balanceDue ?? data.totalCost ?? data.total)}` : ""}
-
-COMMISSION:
-${data.baseCommission != null ? `  Base: ${data.commRate != null ? (data.commRate * 100).toFixed(0) : "—"}% of ${fmt$(data.total)} = ${fmt$(data.baseCommission)}` : "  N/A"}
-${data.overUnderComm > 0 ? `  Over/under: 5% of ${fmt$(data.difference)} = ${fmt$(data.overUnderComm)}` : ""}
-${data.totalCommission != null ? `  Total commission: ${fmt$(data.totalCommission)}` : ""}`;
 }
 
 function fmt$(n: number | null | undefined): string {
