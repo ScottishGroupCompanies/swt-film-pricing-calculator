@@ -31,6 +31,9 @@ export interface ProposalData {
   customer: string;
   address: string;
   cityStateZip?: string;
+  installationCity?: string;
+  installationState?: string;
+  installationZip?: string;
   phone?: string;
   email?: string;
   userName: string;

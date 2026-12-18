@@ -17,6 +17,7 @@
  */
 
 import { stageValueToSend } from "../config/reps.ts";
+import { parseCityStateZip } from "./address.ts";
 import { resolveOpportunityStage } from "./opportunityStage.ts";
 
 export const DEAL_NAME_MAX_LENGTH = 120;
@@ -42,6 +43,16 @@ const INSTALLATION_STATE_BY_ABBR: Record<string, string> = {
 
 const INSTALLATION_STATE_NAMES = new Map(
   Object.values(INSTALLATION_STATE_BY_ABBR).map((name) => [name.toLowerCase(), name]),
+);
+
+/** Full names, in picklist order. The quote form's State dropdown uses this list. */
+export const INSTALLATION_STATES: readonly string[] = Object.values(INSTALLATION_STATE_BY_ABBR);
+
+/** Denver-area default for a new quote. */
+export const DEFAULT_INSTALLATION_STATE = "Colorado";
+
+const ABBR_BY_STATE_NAME = new Map(
+  Object.entries(INSTALLATION_STATE_BY_ABBR).map(([abbr, name]) => [name, abbr]),
 );
 
 export interface DealRecordInput {
@@ -82,6 +93,44 @@ export function installationStateForDeal(value?: string | null): string | undefi
   const fromAbbr = INSTALLATION_STATE_BY_ABBR[raw.toUpperCase()];
   if (fromAbbr) return fromAbbr;
   return INSTALLATION_STATE_NAMES.get(raw.toLowerCase());
+}
+
+/** Two-letter code for opportunity names and Zoho Books. Full names and abbreviations both work. */
+export function stateAbbreviation(value?: string | null): string {
+  const full = installationStateForDeal(value);
+  if (!full) return "";
+  return ABBR_BY_STATE_NAME.get(full) || "";
+}
+
+/** Digits only, at most five. The quote ZIP field uses this. */
+export function zipDigits(value?: string | null): string {
+  return (value ?? "").replace(/\D/g, "").slice(0, 5);
+}
+
+/**
+ * Older drafts and Zoho search results still arrive as one "City, ST ZIP"
+ * string, sometimes with a two-letter state. Split that and turn the
+ * abbreviation into the picklist's full name.
+ */
+export function placeFromLegacyCityStateZip(value?: string | null): { city: string; state: string; zip: string } {
+  const parsed = parseCityStateZip(value);
+  return {
+    city: parsed.city,
+    state: installationStateForDeal(parsed.state) || "",
+    zip: parsed.zip,
+  };
+}
+
+/**
+ * Contact mailing state. Mailing_State is the text field the app already
+ * writes. Mailing_State1 is the full-name picklist on the contact layout.
+ * An abbreviation is stored as the full name in both.
+ */
+export function contactMailingStateFields(state?: string | null): { Mailing_State?: string; Mailing_State1?: string } {
+  const full = installationStateForDeal(state);
+  if (full) return { Mailing_State: full, Mailing_State1: full };
+  const text = (state ?? "").replace(/\s+/g, " ").trim();
+  return text ? { Mailing_State: text } : {};
 }
 
 /** Currency double. Strings like "1,250.50" are accepted. NaN is omitted. */

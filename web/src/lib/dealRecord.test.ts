@@ -4,11 +4,17 @@ import {
   DEAL_DESCRIPTION_MAX_LENGTH,
   DEAL_INSTALLATION_NOTES_MAX_LENGTH,
   DEAL_NAME_MAX_LENGTH,
+  DEFAULT_INSTALLATION_STATE,
+  INSTALLATION_STATES,
   buildDealRecordPayload,
   closingDateForDeal,
+  contactMailingStateFields,
   dealAmount,
   formatCrmWriteFailure,
   installationStateForDeal,
+  placeFromLegacyCityStateZip,
+  stateAbbreviation,
+  zipDigits,
 } from "./dealRecord.ts";
 
 const REP = "6168763000003573001";
@@ -35,6 +41,36 @@ test("Installation_State is the picklist's full name, not the abbreviation", () 
   assert.equal(record.Installation_State, "Colorado");
   assert.equal(record.Type, "Residential");
   assert.equal(record.Stage, "Discovery");
+});
+
+test("the state list is the Zoho full names and a new quote defaults to Colorado", () => {
+  assert.equal(INSTALLATION_STATES.length, 50);
+  assert.equal(INSTALLATION_STATES.includes("Colorado"), true);
+  assert.equal(INSTALLATION_STATES.includes("Texas"), true);
+  assert.equal(INSTALLATION_STATES.includes("District of Columbia"), false);
+  assert.equal(INSTALLATION_STATES.includes("CO"), false);
+  assert.equal(DEFAULT_INSTALLATION_STATE, "Colorado");
+});
+
+test("an older city/state/ZIP line becomes a full state name", () => {
+  assert.deepEqual(placeFromLegacyCityStateZip("centennial co 80112"), {
+    city: "Centennial",
+    state: "Colorado",
+    zip: "80112",
+  });
+  assert.deepEqual(placeFromLegacyCityStateZip("Boulder, Colorado 80301"), {
+    city: "Boulder",
+    state: "Colorado",
+    zip: "80301",
+  });
+  assert.equal(stateAbbreviation("Colorado"), "CO");
+  assert.equal(stateAbbreviation("tx"), "TX");
+  assert.equal(zipDigits("80202-1234"), "80202");
+  assert.equal(zipDigits("80a2"), "802");
+  assert.deepEqual(contactMailingStateFields("CO"), {
+    Mailing_State: "Colorado",
+    Mailing_State1: "Colorado",
+  });
 });
 
 test("an unrecognized state is omitted instead of sent to the picklist", () => {

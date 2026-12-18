@@ -23,7 +23,7 @@ import { booksLineItemBody } from "./booksEstimatePayload";
 import { createHash } from "node:crypto";
 import { singleFlight, zohoFetch } from "./zohoTransport";
 import { booksSalespersonRows, matchBooksSalesperson } from "@/config/reps";
-import { buildDealRecordPayload, formatCrmWriteFailure, type CrmWriteRow } from "./dealRecord";
+import { buildDealRecordPayload, contactMailingStateFields, formatCrmWriteFailure, type CrmWriteRow } from "./dealRecord";
 import { zohoCallAuth } from "./zohoCallContext";
 import { ZohoReconnectError, connectOAuthClient, orgOAuthClient, zohoAccountsOrigin, zohoRefreshIsRevoked } from "./zohoOAuth";
 import { crmOwner } from "./opportunityStage";
@@ -239,7 +239,7 @@ export async function searchContact(name: string, email?: string): Promise<ZohoC
   // contacts sync" Books setting — see submit-pricing/route.ts).
   const result = await crmApiCall(
     "GET",
-    `/Contacts/search?criteria=${encodeURIComponent(criteria)}&fields=First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_Zip,Account_Name`
+    `/Contacts/search?criteria=${encodeURIComponent(criteria)}&fields=First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_State1,Mailing_Zip,Account_Name`
   ) as { data?: ZohoCRMRecord[] };
   return result?.data?.[0] ?? null;
 }
@@ -251,7 +251,7 @@ export async function searchContact(name: string, email?: string): Promise<ZohoC
  */
 export async function searchContactsFuzzy(query: string, limit = 10): Promise<ZohoCRMRecord[]> {
   if (!query || query.trim().length < 2) return [];
-  const fields = "First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_Zip,Account_Name";
+  const fields = "First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_State1,Mailing_Zip,Account_Name";
   const result = await crmApiCall(
     "GET",
     `/Contacts/search?word=${encodeURIComponent(query.trim())}&fields=${fields}&per_page=${limit}`
@@ -331,7 +331,7 @@ export function buildContactRecord(contact: {
   if (contact.phone) record.Phone = contact.phone;
   if (contact.mailingStreet) record.Mailing_Street = contact.mailingStreet;
   if (contact.mailingCity) record.Mailing_City = contact.mailingCity;
-  if (contact.mailingState) record.Mailing_State = contact.mailingState;
+  Object.assign(record, contactMailingStateFields(contact.mailingState));
   if (contact.mailingZip) record.Mailing_Zip = contact.mailingZip;
   if (contact.accountId) record.Account_Name = { id: contact.accountId };
   const contactOwner = crmOwner(contact.ownerZohoUserId);

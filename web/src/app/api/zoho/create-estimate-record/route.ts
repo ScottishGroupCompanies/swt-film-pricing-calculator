@@ -32,6 +32,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { parseCityStateZip } from "@/lib/address";
+import { stateAbbreviation } from "@/lib/dealRecord";
 import { INSTALL_ONLY_RATE_PER_SQ_FT } from "@/lib/pricingData";
 import { planEstimateLines } from "@/lib/estimateLines";
 import { resolveBooksCustomerLink } from "@/lib/booksCustomerLink";
@@ -66,6 +67,9 @@ interface CreateEstimateRequest {
   customer: string;
   address?: string;
   cityStateZip?: string;
+  installationCity?: string;
+  installationState?: string;
+  installationZip?: string;
   phone?: string;
   email?: string;
   date: string; // display format e.g. "8/4/2026"
@@ -100,9 +104,20 @@ function parseDateForBooks(displayDate: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-// Address parsing lives in @/lib/address (parseCityStateZip) — shared with
-// submit-pricing so both accept "centennial co 80112" and never send the
-// literal word "null" to Books.
+// Books wants the two-letter state. The quote form sends the full picklist
+// name, and older combined strings are still parsed.
+
+function hasInstallationParts(body: { installationCity?: string; installationState?: string; installationZip?: string }): boolean {
+  return [body.installationCity, body.installationState, body.installationZip].some((part) => (part ?? "").trim());
+}
+
+function booksPlace(body: { installationCity?: string; installationState?: string; installationZip?: string }): { city: string; state: string; zip: string } {
+  return {
+    city: (body.installationCity ?? "").trim(),
+    state: stateAbbreviation(body.installationState),
+    zip: /^\d{5}$/.test((body.installationZip ?? "").trim()) ? (body.installationZip ?? "").trim() : "",
+  };
+}
 
 function lookupId(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
@@ -182,8 +197,12 @@ async function createEstimate(body: CreateEstimateRequest) {
     }
 
     const billingCsz = isCommercial ? body.companyCityStateZip : body.cityStateZip;
-    const billingParsed = parseCityStateZip(billingCsz);
-    const installParsed = parseCityStateZip(body.cityStateZip);
+    const billingParsed = isCommercial || !hasInstallationParts(body)
+      ? parseCityStateZip(billingCsz)
+      : booksPlace(body);
+    const installParsed = hasInstallationParts(body)
+      ? booksPlace(body)
+      : parseCityStateZip(body.cityStateZip);
     const billingAddress = {
       address: isCommercial ? body.companyAddress || body.address : body.address,
       city: billingParsed.city,

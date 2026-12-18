@@ -15,7 +15,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   searchContact, createContact, searchAccount, createAccount, createDeal, addNote,
-  parseCityStateZip, getRecord, updateRecord, findCrmUserIdByEmail,
+  getRecord, updateRecord, findCrmUserIdByEmail,
   type ZohoCRMRecord,
 } from "@/lib/zoho";
 import { getSessionUserId } from "@/lib/sessionCookies";
@@ -24,6 +24,7 @@ import { additionalChargeHeading } from "@/lib/additionalCharges";
 import { INSTALL_ONLY_RATE_PER_SQ_FT } from "@/lib/pricingData";
 import { zohoSubmitResult } from "@/lib/zohoSubmitResult";
 import { resolveDealOwner } from "@/lib/zohoOwners";
+import { installationStateForDeal, placeFromLegacyCityStateZip, zipDigits } from "@/lib/dealRecord";
 import { resolveOpportunityStage } from "@/lib/opportunityStage";
 import { runQuoteZohoRoute } from "@/lib/quoteZohoRoute";
 import { quoteFailureText } from "@/lib/zohoOAuth";
@@ -64,8 +65,13 @@ interface SubmitPricingRequest {
   totalCommission: number | null;
   commRate: number | null;
   minDim: number;
-  // Contact info for CRM (sent by the calculator as cityStateZip/phone/email)
+  // Contact info for CRM. The quote form sends city, state, and ZIP
+  // separately. cityStateZip remains for older clients and for the
+  // printable proposal line.
   cityStateZip?: string;
+  installationCity?: string;
+  installationState?: string;
+  installationZip?: string;
   phone?: string;
   email?: string;
   // Editable post-calculation summary
@@ -101,8 +107,28 @@ interface SubmitPricingRequest {
   submissionId?: string;
 }
 
-// Address parsing lives in @/lib/zoho now (parseCityStateZip) — shared with
-// create-estimate-record/route.ts so both use the same tolerant parser.
+// A quote sends city, state, and ZIP separately. Older saved strings and
+// the commercial billing boxes are still split, and a two-letter state is
+// turned into the Installation_State picklist name.
+
+function jobPlace(body: SubmitPricingRequest): { city: string; state: string; zip: string } {
+  const direct = [body.installationCity, body.installationState, body.installationZip]
+    .some((part) => (part ?? "").trim());
+  if (direct) {
+    return {
+      city: (body.installationCity ?? "").trim(),
+      state: installationStateForDeal(body.installationState) || "",
+      zip: zipDigits((body.installationZip ?? "").trim()).length === 5
+        ? zipDigits(body.installationZip)
+        : "",
+    };
+  }
+  return placeFromLegacyCityStateZip(body.cityStateZip);
+}
+
+function legacyPlace(value?: string): { city: string; state: string; zip: string } {
+  return placeFromLegacyCityStateZip(value);
+}
 
 export async function POST(request: NextRequest) {
   const body: SubmitPricingRequest = await request.json();
@@ -204,10 +230,11 @@ async function submitPricing(body: SubmitPricingRequest) {
           // Commercial: use the contact's own billing address if given,
           // falling back to the job/installation address. Residential:
           // the job address doubles as the mailing address.
-          const billingSource = isCommercial && body.contactBillingAddress
-            ? { street: body.contactBillingAddress, csz: body.contactBillingCityStateZip }
-            : { street: body.address, csz: body.cityStateZip };
-          const { city: mailingCity, state: mailingState, zip: mailingZip } = parseCityStateZip(billingSource.csz);
+          const job = jobPlace(body);
+          const billingSource = isCommercial && (body.contactBillingAddress || body.contactBillingCityStateZip)
+            ? { street: body.contactBillingAddress, ...legacyPlace(body.contactBillingCityStateZip) }
+            : { street: body.address, ...job };
+          const { city: mailingCity, state: mailingState, zip: mailingZip } = billingSource;
 
           const newContactId = await createContact({
             firstName,
@@ -266,7 +293,7 @@ async function submitPricing(body: SubmitPricingRequest) {
         if (existingAccount?.id) {
           results.accountId = existingAccount.id as string;
         } else {
-          const { city, state, zip } = parseCityStateZip(body.companyCityStateZip);
+          const { city, state, zip } = legacyPlace(body.companyCityStateZip);
           results.accountId = await createAccount({
             accountName: companyName,
             phone: body.companyPhone,
@@ -292,7 +319,7 @@ async function submitPricing(body: SubmitPricingRequest) {
         if (existingAccount?.id) {
           results.accountId = existingAccount.id as string;
         } else {
-          const { city, state, zip } = parseCityStateZip(body.cityStateZip);
+          const { city, state, zip } = jobPlace(body);
           results.accountId = await createAccount({
             accountName,
             phone: body.phone,
@@ -329,7 +356,7 @@ async function submitPricing(body: SubmitPricingRequest) {
     // billing address onto it before the estimate imports the account.
     if (!isCommercial && results.accountId) {
       try {
-        const { city, state, zip } = parseCityStateZip(body.cityStateZip);
+        const { city, state, zip } = jobPlace(body);
         const fields: ZohoCRMRecord = {};
         if (body.address?.trim()) fields.Billing_Street = body.address.trim();
         if (city) fields.Billing_City = city;
@@ -353,7 +380,7 @@ async function submitPricing(body: SubmitPricingRequest) {
       }
       const stage = resolveOpportunityStage(body.opportunityStage);
       const dealDescription = buildDealDescription({ ...body, opportunityStage: stage });
-      const { city: installCity, state: installState, zip: installZip } = parseCityStateZip(body.cityStateZip);
+      const { city: installCity, state: installState, zip: installZip } = jobPlace(body);
 
       const dealResult = await createDeal({
         dealName,
