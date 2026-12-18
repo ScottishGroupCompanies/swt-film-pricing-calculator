@@ -89,6 +89,7 @@ test("Amount is a number, and a bad amount is left off the record", () => {
   assert.equal(dealAmount(0), 0);
   assert.equal(dealAmount("nope"), undefined);
   assert.equal(dealAmount(Number.NaN), undefined);
+  assert.equal(dealAmount(Number.POSITIVE_INFINITY), undefined);
   assert.equal(dealAmount(null), undefined);
 
   const priced = buildDealRecordPayload({
@@ -105,6 +106,29 @@ test("Amount is a number, and a bad amount is left off the record", () => {
     closingDate: "2026-12-18",
   });
   assert.equal("Amount" in missing, false);
+});
+
+test("Amount is rounded to cents so a long float fits Zoho's 16 characters", () => {
+  assert.equal(dealAmount(112.33999999999999), 112.34);
+  assert.equal(dealAmount(1234.5678901234567), 1234.57);
+
+  const record = buildDealRecordPayload({
+    dealName: "Long float",
+    amount: 1234.5678901234567,
+    closingDate: "2026-12-18",
+  });
+  const serialized = JSON.stringify(record.Amount);
+  assert.equal(serialized, "1234.57");
+  assert.ok(serialized.length <= 16);
+  const fraction = serialized.split(".")[1] ?? "";
+  assert.ok(fraction.length <= 2);
+
+  const cents = buildDealRecordPayload({
+    dealName: "Binary cents",
+    amount: 112.33999999999999,
+    closingDate: "2026-12-18",
+  });
+  assert.equal(JSON.stringify(cents.Amount), "112.34");
 });
 
 test("Closing_Date is YYYY-MM-DD, including a US quote date", () => {

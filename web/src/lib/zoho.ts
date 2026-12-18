@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { singleFlight, zohoFetch } from "./zohoTransport";
 import { booksSalespersonRows, matchBooksSalesperson } from "@/config/reps";
 import { buildDealRecordPayload, contactMailingStateFields, formatCrmWriteFailure, type CrmWriteRow } from "./dealRecord";
+import { roundCurrency, roundQuantity } from "./zohoNumbers";
 import { zohoCallAuth } from "./zohoCallContext";
 import { ZohoReconnectError, connectOAuthClient, orgOAuthClient, zohoAccountsOrigin, zohoRefreshIsRevoked } from "./zohoOAuth";
 import { crmOwner } from "./opportunityStage";
@@ -654,11 +655,14 @@ export async function createEstimateRecord(input: {
   // real Products-module record. Custom modules typically don't have this
   // constraint. Only attach `product` when we have a configured product ID.
   record.Product_Details = input.lineItems.map((li) => {
+    const quantity = roundQuantity(li.quantity);
+    const price = roundCurrency(li.rate);
+    const total = roundCurrency(li.amount);
     const item: ZohoCRMRecord = {
-      Quantity: li.quantity,
-      list_price: li.rate,
+      Quantity: Number.isFinite(quantity) ? quantity : 0,
+      list_price: Number.isFinite(price) ? price : 0,
       Discount: 0,
-      total: li.amount,
+      total: Number.isFinite(total) ? total : 0,
       product_description: li.description,
     };
     if (config.productId) item.product = { id: config.productId };

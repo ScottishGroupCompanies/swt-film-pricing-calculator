@@ -9,6 +9,8 @@
 // to render a Discount column. Price reductions are already included in the
 // line rates by planEstimateLines.
 
+import { roundCurrency, roundQuantity } from "./zohoNumbers.ts";
+
 export interface BooksLineInput {
   itemId: string;
   name: string;
@@ -25,12 +27,14 @@ export function booksLineItemBody(line: BooksLineInput): {
   quantity: number;
   unit: string;
 } {
+  const rate = roundCurrency(line.rate);
+  const quantity = roundQuantity(line.quantity);
   return {
     item_id: line.itemId,
     name: line.name,
     description: line.description,
-    rate: line.rate,
-    quantity: line.quantity,
+    rate: Number.isFinite(rate) ? rate : 0,
+    quantity: Number.isFinite(quantity) ? quantity : 0,
     unit: "",
   };
 }

@@ -10,7 +10,8 @@
  * - Stage display values are Discovery, DNQ, Proposal, Closed Won, Closed Lost.
  * - Deal_Name is 120 characters. Other single-line text is 255.
  *   Description is a large textarea (32000).
- * - Amount is a currency (json double). A string or NaN is INVALID_DATA.
+ * - Amount is a currency (json double), at most 16 characters. A raw float
+ *   such as 1234.5678901234567 is INVALID_DATA, so it is rounded to cents.
  * - Closing_Date must be YYYY-MM-DD when it is sent.
  * - Contact_Name, Account_Name, and Owner are lookups: { id } with a
  *   numeric id. An empty id is omitted.
@@ -19,6 +20,7 @@
 import { stageValueToSend } from "../config/reps.ts";
 import { parseCityStateZip } from "./address.ts";
 import { resolveOpportunityStage } from "./opportunityStage.ts";
+import { roundCurrency } from "./zohoNumbers.ts";
 
 export const DEAL_NAME_MAX_LENGTH = 120;
 export const DEAL_SINGLE_LINE_MAX_LENGTH = 255;
@@ -133,16 +135,23 @@ export function contactMailingStateFields(state?: string | null): { Mailing_Stat
   return text ? { Mailing_State: text } : {};
 }
 
-/** Currency double. Strings like "1,250.50" are accepted. NaN is omitted. */
+/**
+ * Currency double for Deal.Amount. Strings like "1,250.50" are accepted.
+ * The result is a number with at most two decimal places. NaN and
+ * Infinity are omitted.
+ */
 export function dealAmount(value: unknown): number | undefined {
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (typeof value === "string") {
+  let parsed: number;
+  if (typeof value === "number") parsed = value;
+  else if (typeof value === "string") {
     const trimmed = value.trim().replace(/[$,]/g, "");
     if (!trimmed) return undefined;
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) ? parsed : undefined;
+    parsed = Number(trimmed);
+  } else {
+    return undefined;
   }
-  return undefined;
+  if (!Number.isFinite(parsed)) return undefined;
+  return roundCurrency(parsed);
 }
 
 /** Lookup id. Blank, non-numeric, and the words null/undefined are omitted. */
