@@ -123,6 +123,37 @@ export function placeFromLegacyCityStateZip(value?: string | null): { city: stri
   };
 }
 
+export interface PlaceParts {
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+}
+
+/**
+ * Separate city/state/ZIP when the form sent them. Otherwise split an
+ * older one-line value. State is the full picklist name. A ZIP is kept
+ * only when it is five digits; a legacy ZIP+4 is kept as typed.
+ */
+export function crmPlace(parts: PlaceParts, legacy?: string | null): { city: string; state: string; zip: string } {
+  const direct = [parts.city, parts.state, parts.zip].some((part) => (part ?? "").trim());
+  if (!direct) return placeFromLegacyCityStateZip(legacy);
+  const zip = zipDigits(parts.zip);
+  return {
+    city: (parts.city ?? "").trim(),
+    state: installationStateForDeal(parts.state) || "",
+    zip: zip.length === 5 ? zip : "",
+  };
+}
+
+/** Zoho Books address state is the two-letter code. */
+export function booksPlaceFromCrm(place: { city: string; state: string; zip: string }): { city: string; state: string; zip: string } {
+  return {
+    city: place.city,
+    state: stateAbbreviation(place.state),
+    zip: place.zip,
+  };
+}
+
 /**
  * Contact mailing state. Mailing_State is the text field the app already
  * writes. Mailing_State1 is the full-name picklist on the contact layout.

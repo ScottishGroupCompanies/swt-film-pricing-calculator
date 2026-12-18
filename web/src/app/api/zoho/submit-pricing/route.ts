@@ -24,7 +24,7 @@ import { additionalChargeHeading } from "@/lib/additionalCharges";
 import { INSTALL_ONLY_RATE_PER_SQ_FT } from "@/lib/pricingData";
 import { zohoSubmitResult } from "@/lib/zohoSubmitResult";
 import { resolveDealOwner } from "@/lib/zohoOwners";
-import { installationStateForDeal, placeFromLegacyCityStateZip, zipDigits } from "@/lib/dealRecord";
+import { crmPlace } from "@/lib/dealRecord";
 import { resolveOpportunityStage } from "@/lib/opportunityStage";
 import { runQuoteZohoRoute } from "@/lib/quoteZohoRoute";
 import { quoteFailureText } from "@/lib/zohoOAuth";
@@ -90,6 +90,9 @@ interface SubmitPricingRequest {
   companyName?: string;
   companyAddress?: string;
   companyCityStateZip?: string;
+  companyCity?: string;
+  companyState?: string;
+  companyZip?: string;
   companyPhone?: string;
   companyEmail?: string;
   contactPersonName?: string;
@@ -97,6 +100,9 @@ interface SubmitPricingRequest {
   contactPersonEmail?: string;
   contactBillingAddress?: string;
   contactBillingCityStateZip?: string;
+  contactBillingCity?: string;
+  contactBillingState?: string;
+  contactBillingZip?: string;
   opportunityName?: string;
   opportunityStage?: string;
   installOnly?: boolean;
@@ -112,22 +118,27 @@ interface SubmitPricingRequest {
 // turned into the Installation_State picklist name.
 
 function jobPlace(body: SubmitPricingRequest): { city: string; state: string; zip: string } {
-  const direct = [body.installationCity, body.installationState, body.installationZip]
-    .some((part) => (part ?? "").trim());
-  if (direct) {
-    return {
-      city: (body.installationCity ?? "").trim(),
-      state: installationStateForDeal(body.installationState) || "",
-      zip: zipDigits((body.installationZip ?? "").trim()).length === 5
-        ? zipDigits(body.installationZip)
-        : "",
-    };
-  }
-  return placeFromLegacyCityStateZip(body.cityStateZip);
+  return crmPlace({
+    city: body.installationCity,
+    state: body.installationState,
+    zip: body.installationZip,
+  }, body.cityStateZip);
 }
 
-function legacyPlace(value?: string): { city: string; state: string; zip: string } {
-  return placeFromLegacyCityStateZip(value);
+function companyPlace(body: SubmitPricingRequest): { city: string; state: string; zip: string } {
+  return crmPlace({
+    city: body.companyCity,
+    state: body.companyState,
+    zip: body.companyZip,
+  }, body.companyCityStateZip);
+}
+
+function contactBillingPlace(body: SubmitPricingRequest): { city: string; state: string; zip: string } {
+  return crmPlace({
+    city: body.contactBillingCity,
+    state: body.contactBillingState,
+    zip: body.contactBillingZip,
+  }, body.contactBillingCityStateZip);
 }
 
 export async function POST(request: NextRequest) {
@@ -231,8 +242,15 @@ async function submitPricing(body: SubmitPricingRequest) {
           // falling back to the job/installation address. Residential:
           // the job address doubles as the mailing address.
           const job = jobPlace(body);
-          const billingSource = isCommercial && (body.contactBillingAddress || body.contactBillingCityStateZip)
-            ? { street: body.contactBillingAddress, ...legacyPlace(body.contactBillingCityStateZip) }
+          const contactBilling = contactBillingPlace(body);
+          const useContactBilling = isCommercial && Boolean(
+            body.contactBillingAddress?.trim()
+            || body.contactBillingCity?.trim()
+            || body.contactBillingZip?.trim()
+            || body.contactBillingCityStateZip?.trim()
+          );
+          const billingSource = useContactBilling
+            ? { street: body.contactBillingAddress, ...contactBilling }
             : { street: body.address, ...job };
           const { city: mailingCity, state: mailingState, zip: mailingZip } = billingSource;
 
@@ -293,7 +311,7 @@ async function submitPricing(body: SubmitPricingRequest) {
         if (existingAccount?.id) {
           results.accountId = existingAccount.id as string;
         } else {
-          const { city, state, zip } = legacyPlace(body.companyCityStateZip);
+          const { city, state, zip } = companyPlace(body);
           results.accountId = await createAccount({
             accountName: companyName,
             phone: body.companyPhone,

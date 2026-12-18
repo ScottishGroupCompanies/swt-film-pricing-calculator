@@ -32,7 +32,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { parseCityStateZip } from "@/lib/address";
-import { stateAbbreviation } from "@/lib/dealRecord";
+import { booksPlaceFromCrm, crmPlace, stateAbbreviation } from "@/lib/dealRecord";
 import { INSTALL_ONLY_RATE_PER_SQ_FT } from "@/lib/pricingData";
 import { planEstimateLines } from "@/lib/estimateLines";
 import { resolveBooksCustomerLink } from "@/lib/booksCustomerLink";
@@ -77,6 +77,9 @@ interface CreateEstimateRequest {
   companyName?: string;
   companyAddress?: string;
   companyCityStateZip?: string;
+  companyCity?: string;
+  companyState?: string;
+  companyZip?: string;
   companyPhone?: string;
   companyEmail?: string;
   userName?: string;
@@ -196,10 +199,15 @@ async function createEstimate(body: CreateEstimateRequest) {
       // Keep the client-supplied ids.
     }
 
-    const billingCsz = isCommercial ? body.companyCityStateZip : body.cityStateZip;
-    const billingParsed = isCommercial || !hasInstallationParts(body)
-      ? parseCityStateZip(billingCsz)
-      : booksPlace(body);
+    const billingParsed = isCommercial
+      ? booksPlaceFromCrm(crmPlace({
+        city: body.companyCity,
+        state: body.companyState,
+        zip: body.companyZip,
+      }, body.companyCityStateZip))
+      : hasInstallationParts(body)
+        ? booksPlace(body)
+        : parseCityStateZip(body.cityStateZip);
     const installParsed = hasInstallationParts(body)
       ? booksPlace(body)
       : parseCityStateZip(body.cityStateZip);

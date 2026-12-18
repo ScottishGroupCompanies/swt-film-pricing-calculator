@@ -659,6 +659,76 @@ const inputSt: React.CSSProperties = {
   transition: "border-color 0.15s",
 };
 
+function savedPlace(city?: string, state?: string, zip?: string, legacy?: string) {
+  if (typeof city === "string" || typeof state === "string" || typeof zip === "string") {
+    return {
+      city: city || "",
+      state: installationStateForDeal(state) || DEFAULT_INSTALLATION_STATE,
+      zip: zipDigits(zip),
+    };
+  }
+  const parsed = placeFromLegacyCityStateZip(legacy);
+  return {
+    city: parsed.city,
+    state: parsed.state || DEFAULT_INSTALLATION_STATE,
+    zip: zipDigits(parsed.zip),
+  };
+}
+
+function PlaceFields({
+  city, stateName, zip, onCity, onState, onZip, isMobile,
+}: {
+  city: string;
+  stateName: string;
+  zip: string;
+  onCity: (value: string) => void;
+  onState: (value: string) => void;
+  onZip: (value: string) => void;
+  isMobile: boolean;
+}) {
+  return (
+    <>
+      <div style={{ marginBottom: 12 }}>
+        <input
+          value={city}
+          onChange={(e) => onCity(e.target.value)}
+          placeholder="City"
+          autoComplete="address-level2"
+          style={inputSt}
+        />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 140px", gap: 12, marginBottom: 12, alignItems: "start" }}>
+        <select
+          value={stateName}
+          onChange={(e) => onState(e.target.value)}
+          aria-label="State"
+          style={{ ...inputSt, boxSizing: "border-box", height: 40 }}
+        >
+          {INSTALLATION_STATES.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+        <div style={{ minHeight: 56 }}>
+          <input
+            value={zip}
+            onChange={(e) => onZip(zipDigits(e.target.value))}
+            placeholder="ZIP"
+            aria-label="ZIP"
+            inputMode="numeric"
+            autoComplete="postal-code"
+            maxLength={5}
+            pattern="[0-9]{5}"
+            style={{ ...inputSt, boxSizing: "border-box", height: 40 }}
+          />
+          {zip.length > 0 && zip.length < 5 && (
+            <p style={{ fontSize: 10, color: "#e04d46", margin: "4px 0 0" }}>5 digits</p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 const cellSt: React.CSSProperties = {
   padding: "6px 8px", border: "1px solid transparent", borderRadius: 6,
   background: "transparent", color: THEME.textDark, fontSize: 16,
@@ -740,14 +810,20 @@ interface SavedDraft {
   jobType: "Residential" | "Commercial";
   companyName: string;
   companyAddress: string;
-  companyCityStateZip: string;
+  companyCityStateZip?: string;
+  companyCity?: string;
+  companyState?: string;
+  companyZip?: string;
   companyPhone: string;
   companyEmail: string;
   contactPersonName: string;
   contactPersonPhone: string;
   contactPersonEmail: string;
   contactBillingAddress: string;
-  contactBillingCityStateZip: string;
+  contactBillingCityStateZip?: string;
+  contactBillingCity?: string;
+  contactBillingState?: string;
+  contactBillingZip?: string;
   opportunityName: string;
   opportunityNameTouched: boolean;
   minDim: number;
@@ -843,14 +919,18 @@ export default function PricingCalculator() {
   const [jobType, setJobType] = useState<"Residential" | "Commercial">("Residential");
   const [companyName, setCompanyName] = useState(""); // Commercial: business/property name (e.g. "QuikTrip")
   const [companyAddress, setCompanyAddress] = useState(""); // Commercial: business street address (often different from job site)
-  const [companyCityStateZip, setCompanyCityStateZip] = useState("");
+  const [companyCity, setCompanyCity] = useState("");
+  const [companyState, setCompanyState] = useState(DEFAULT_INSTALLATION_STATE);
+  const [companyZip, setCompanyZip] = useState("");
   const [companyPhone, setCompanyPhone] = useState("");
   const [companyEmail, setCompanyEmail] = useState("");
   const [contactPersonName, setContactPersonName] = useState(""); // Commercial: person we're dealing with, if different from the account
   const [contactPersonPhone, setContactPersonPhone] = useState("");
   const [contactPersonEmail, setContactPersonEmail] = useState("");
   const [contactBillingAddress, setContactBillingAddress] = useState(""); // Commercial: contact's own billing address (often different from job/business address)
-  const [contactBillingCityStateZip, setContactBillingCityStateZip] = useState("");
+  const [contactBillingCity, setContactBillingCity] = useState("");
+  const [contactBillingState, setContactBillingState] = useState(DEFAULT_INSTALLATION_STATE);
+  const [contactBillingZip, setContactBillingZip] = useState("");
   const [opportunityName, setOpportunityName] = useState("");
   const [opportunityNameTouched, setOpportunityNameTouched] = useState(false);
   const [minDim, setMinDim] = useState(MIN_DIM_DEFAULT);
@@ -939,14 +1019,20 @@ export default function PricingCalculator() {
     setJobType(saved.jobType);
     setCompanyName(saved.companyName);
     setCompanyAddress(saved.companyAddress);
-    setCompanyCityStateZip(saved.companyCityStateZip);
+    const company = savedPlace(saved.companyCity, saved.companyState, saved.companyZip, saved.companyCityStateZip);
+    setCompanyCity(company.city);
+    setCompanyState(company.state);
+    setCompanyZip(company.zip);
     setCompanyPhone(saved.companyPhone);
     setCompanyEmail(saved.companyEmail);
     setContactPersonName(saved.contactPersonName);
     setContactPersonPhone(saved.contactPersonPhone);
     setContactPersonEmail(saved.contactPersonEmail);
     setContactBillingAddress(saved.contactBillingAddress);
-    setContactBillingCityStateZip(saved.contactBillingCityStateZip);
+    const billing = savedPlace(saved.contactBillingCity, saved.contactBillingState, saved.contactBillingZip, saved.contactBillingCityStateZip);
+    setContactBillingCity(billing.city);
+    setContactBillingState(billing.state);
+    setContactBillingZip(billing.zip);
     setOpportunityName(saved.opportunityName);
     setOpportunityNameTouched(saved.opportunityNameTouched);
     setMinDim(saved.minDim);
@@ -993,8 +1079,12 @@ export default function PricingCalculator() {
         customer, address, installationCity, installationState, installationZip,
         cityStateZip: formatCityStateZip({ city: installationCity, state: installationState, zip: installationZip }),
         phone, email, existingContactId,
-        jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
-        contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
+        jobType, companyName, companyAddress, companyCity, companyState, companyZip,
+        companyCityStateZip: formatCityStateZip({ city: companyCity, state: companyState, zip: companyZip }),
+        companyPhone, companyEmail,
+        contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress,
+        contactBillingCity, contactBillingState, contactBillingZip,
+        contactBillingCityStateZip: formatCityStateZip({ city: contactBillingCity, state: contactBillingState, zip: contactBillingZip }),
         opportunityName, opportunityNameTouched, minDim, rows,
         chargedToClient, discountEnabled, discountPct, attachmentOther, feePct, deposit,
         installOnly, additionalCharges, bulkDiscountEnabled, opportunityStage,
@@ -1008,8 +1098,8 @@ export default function PricingCalculator() {
     return () => clearTimeout(timer);
   }, [
     customer, address, installationCity, installationState, installationZip, phone, email, existingContactId,
-    jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
-    contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
+    jobType, companyName, companyAddress, companyCity, companyState, companyZip, companyPhone, companyEmail,
+    contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCity, contactBillingState, contactBillingZip,
     opportunityName, opportunityNameTouched, minDim, rows,
     chargedToClient, discountEnabled, discountPct, attachmentOther, feePct, deposit,
     installOnly, additionalCharges, bulkDiscountEnabled, opportunityStage,
@@ -1196,21 +1286,27 @@ export default function PricingCalculator() {
       jobType,
       companyName,
       companyAddress,
-      companyCityStateZip,
+      companyCity,
+      companyState,
+      companyZip,
+      companyCityStateZip: formatCityStateZip({ city: companyCity, state: companyState, zip: companyZip }),
       companyPhone,
       companyEmail,
       contactPersonName,
       contactPersonPhone,
       contactPersonEmail,
       contactBillingAddress,
-      contactBillingCityStateZip,
+      contactBillingCity,
+      contactBillingState,
+      contactBillingZip,
+      contactBillingCityStateZip: formatCityStateZip({ city: contactBillingCity, state: contactBillingState, zip: contactBillingZip }),
       opportunityName: effectiveOpportunityName,
       opportunityStage,
     };
   }, [
     rows, lineCalcs, totals, customer, address, installationCity, installationState, installationZip, phone, email, user, minDim,
-    jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
-    contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
+    jobType, companyName, companyAddress, companyCity, companyState, companyZip, companyPhone, companyEmail,
+    contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCity, contactBillingState, contactBillingZip,
     effectiveOpportunityName, installOnly, opportunityStage,
   ]);
 
@@ -1242,6 +1338,20 @@ export default function PricingCalculator() {
     setInstallationZip(zipDigits(place.zip));
   }
 
+  function applyCompanyPlace(legacy: string) {
+    const place = placeFromLegacyCityStateZip(legacy);
+    setCompanyCity(place.city);
+    setCompanyState(place.state || DEFAULT_INSTALLATION_STATE);
+    setCompanyZip(zipDigits(place.zip));
+  }
+
+  function applyBillingPlace(legacy: string) {
+    const place = placeFromLegacyCityStateZip(legacy);
+    setContactBillingCity(place.city);
+    setContactBillingState(place.state || DEFAULT_INSTALLATION_STATE);
+    setContactBillingZip(zipDigits(place.zip));
+  }
+
   function resetJob() {
     setCustomer("");
     setAddress("");
@@ -1254,14 +1364,18 @@ export default function PricingCalculator() {
     setJobType("Residential");
     setCompanyName("");
     setCompanyAddress("");
-    setCompanyCityStateZip("");
+    setCompanyCity("");
+    setCompanyState(DEFAULT_INSTALLATION_STATE);
+    setCompanyZip("");
     setCompanyPhone("");
     setCompanyEmail("");
     setContactPersonName("");
     setContactPersonPhone("");
     setContactPersonEmail("");
     setContactBillingAddress("");
-    setContactBillingCityStateZip("");
+    setContactBillingCity("");
+    setContactBillingState(DEFAULT_INSTALLATION_STATE);
+    setContactBillingZip("");
     setOpportunityName("");
     setOpportunityNameTouched(false);
     setRows([newRow(), newRow(), newRow()]);
@@ -1401,6 +1515,9 @@ export default function PricingCalculator() {
           companyName: proposalData.companyName,
           companyAddress: proposalData.companyAddress,
           companyCityStateZip: proposalData.companyCityStateZip,
+          companyCity: proposalData.companyCity,
+          companyState: proposalData.companyState,
+          companyZip: proposalData.companyZip,
           companyPhone: proposalData.companyPhone,
           companyEmail: proposalData.companyEmail,
           userName: proposalData.userName,
@@ -1666,7 +1783,7 @@ export default function PricingCalculator() {
                     setJobType("Commercial");
                     setCompanyName(c.companyName || c.name);
                     setCompanyAddress(c.companyAddress || "");
-                    setCompanyCityStateZip(c.companyCityStateZip || "");
+                    applyCompanyPlace(c.companyCityStateZip || "");
                     setCompanyPhone(c.companyPhone || "");
                     setCompanyEmail(c.companyEmail || "");
                     setExistingContactId(null);
@@ -1679,7 +1796,7 @@ export default function PricingCalculator() {
                       setJobType("Commercial");
                       setCompanyName(c.companyName || "");
                       setCompanyAddress(c.companyAddress || "");
-                      setCompanyCityStateZip(c.companyCityStateZip || "");
+                      applyCompanyPlace(c.companyCityStateZip || "");
                       setCompanyPhone(c.companyPhone || "");
                       setCompanyEmail(c.companyEmail || "");
                       setContactPersonName(c.name);
@@ -1703,14 +1820,14 @@ export default function PricingCalculator() {
                     setJobType("Commercial");
                     setCompanyName(c.companyName || "");
                     setCompanyAddress(c.companyAddress || "");
-                    setCompanyCityStateZip(c.companyCityStateZip || "");
+                    applyCompanyPlace(c.companyCityStateZip || "");
                     setCompanyPhone(c.companyPhone || "");
                     setCompanyEmail(c.companyEmail || "");
                     setContactPersonName(c.name);
                     setContactPersonPhone(c.phone);
                     setContactPersonEmail(c.email);
                     setContactBillingAddress(c.address);
-                    setContactBillingCityStateZip(c.cityStateZip);
+                    applyBillingPlace(c.cityStateZip);
                     // "customer" still drives the Deal/Contact display name
                     setCustomer(c.name);
                     setExistingContactId(c.id);
@@ -1771,8 +1888,16 @@ export default function PricingCalculator() {
                     />
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: gridCols(3), gap: 12, marginBottom: 12 }}>
-                  <input value={companyCityStateZip} onChange={(e) => setCompanyCityStateZip(e.target.value)} placeholder="Business City, State, ZIP" style={inputSt} />
+                <PlaceFields
+                  city={companyCity}
+                  stateName={companyState}
+                  zip={companyZip}
+                  onCity={setCompanyCity}
+                  onState={setCompanyState}
+                  onZip={setCompanyZip}
+                  isMobile={isMobile}
+                />
+                <div style={{ display: "grid", gridTemplateColumns: gridCols(2), gap: 12, marginBottom: 12 }}>
                   <input value={companyPhone} onChange={(e) => setCompanyPhone(e.target.value)} placeholder="Business Phone" style={inputSt} />
                   <input value={companyEmail} onChange={(e) => setCompanyEmail(e.target.value)} placeholder="Business Email" type="email" style={inputSt} />
                 </div>
@@ -1804,8 +1929,16 @@ export default function PricingCalculator() {
                     />
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: gridCols(3), gap: 12 }}>
-                  <input value={contactBillingCityStateZip} onChange={(e) => setContactBillingCityStateZip(e.target.value)} placeholder="Billing City, State, ZIP" style={inputSt} />
+                <PlaceFields
+                  city={contactBillingCity}
+                  stateName={contactBillingState}
+                  zip={contactBillingZip}
+                  onCity={setContactBillingCity}
+                  onState={setContactBillingState}
+                  onZip={setContactBillingZip}
+                  isMobile={isMobile}
+                />
+                <div style={{ display: "grid", gridTemplateColumns: gridCols(2), gap: 12 }}>
                   <input value={contactPersonPhone} onChange={(e) => setContactPersonPhone(e.target.value)} placeholder="Contact Phone" style={inputSt} />
                   <input value={contactPersonEmail} onChange={(e) => setContactPersonEmail(e.target.value)} placeholder="Contact Email" type="email" style={inputSt} />
                 </div>

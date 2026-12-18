@@ -6,9 +6,11 @@ import {
   DEAL_NAME_MAX_LENGTH,
   DEFAULT_INSTALLATION_STATE,
   INSTALLATION_STATES,
+  booksPlaceFromCrm,
   buildDealRecordPayload,
   closingDateForDeal,
   contactMailingStateFields,
+  crmPlace,
   dealAmount,
   formatCrmWriteFailure,
   installationStateForDeal,
@@ -70,6 +72,22 @@ test("an older city/state/ZIP line becomes a full state name", () => {
   assert.deepEqual(contactMailingStateFields("CO"), {
     Mailing_State: "Colorado",
     Mailing_State1: "Colorado",
+  });
+});
+
+test("separate commercial city, state, and ZIP map to the CRM name and the Books code", () => {
+  const account = crmPlace({ city: "Dallas", state: "Texas", zip: "75201" });
+  assert.deepEqual(account, { city: "Dallas", state: "Texas", zip: "75201" });
+  assert.deepEqual(booksPlaceFromCrm(account), { city: "Dallas", state: "TX", zip: "75201" });
+  assert.deepEqual(crmPlace({ city: "Austin", state: "TX", zip: "787" }), {
+    city: "Austin",
+    state: "Texas",
+    zip: "",
+  });
+  assert.deepEqual(crmPlace({}, "Fort Worth tx 76102"), {
+    city: "Fort Worth",
+    state: "Texas",
+    zip: "76102",
   });
 });
 

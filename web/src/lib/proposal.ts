@@ -71,6 +71,9 @@ export interface ProposalData {
   companyName?: string;
   companyAddress?: string;
   companyCityStateZip?: string;
+  companyCity?: string;
+  companyState?: string;
+  companyZip?: string;
   companyPhone?: string;
   companyEmail?: string;
   contactPersonName?: string;
@@ -78,6 +81,9 @@ export interface ProposalData {
   contactPersonEmail?: string;
   contactBillingAddress?: string;
   contactBillingCityStateZip?: string;
+  contactBillingCity?: string;
+  contactBillingState?: string;
+  contactBillingZip?: string;
   opportunityName?: string;
   opportunityStage?: string;
 }
