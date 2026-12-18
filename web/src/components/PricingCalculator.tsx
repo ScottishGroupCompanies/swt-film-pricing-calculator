@@ -9,7 +9,15 @@ import {
   fmt$, fmtSF, getCommRate, calcRowGeometry, newRow, initials,
   type User, type Film, type RowData, type RowCalc,
 } from "@/lib/pricingData";
-import { parseCityStateZip } from "@/lib/address";
+import { formatCityStateZip } from "@/lib/address";
+import {
+  DEFAULT_INSTALLATION_STATE,
+  INSTALLATION_STATES,
+  installationStateForDeal,
+  placeFromLegacyCityStateZip,
+  stateAbbreviation,
+  zipDigits,
+} from "@/lib/dealRecord";
 import {
   ADDITIONAL_CHARGE_DEFAULTS, ADDITIONAL_CHARGE_LABELS, additionalChargeHeading, pricedAdditionalCharges, sumAdditionalCharges,
   type AdditionalCharge, type AdditionalChargeKind,
@@ -721,7 +729,11 @@ const DRAFT_MAX_AGE_MS = 30 * 60 * 1000; // 30 minutes
 interface SavedDraft {
   customer: string;
   address: string;
-  cityStateZip: string;
+  /** Older drafts stored one free-typed line. New drafts store the three fields. */
+  cityStateZip?: string;
+  installationCity?: string;
+  installationState?: string;
+  installationZip?: string;
   phone: string;
   email: string;
   existingContactId: string | null;
@@ -822,7 +834,9 @@ export default function PricingCalculator() {
 
   const [customer, setCustomer] = useState("");
   const [address, setAddress] = useState("");
-  const [cityStateZip, setCityStateZip] = useState("");
+  const [installationCity, setInstallationCity] = useState("");
+  const [installationState, setInstallationState] = useState(DEFAULT_INSTALLATION_STATE);
+  const [installationZip, setInstallationZip] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [existingContactId, setExistingContactId] = useState<string | null>(null);
@@ -846,7 +860,7 @@ export default function PricingCalculator() {
   const [chargedToClient, setChargedToClient] = useState<string>("");
   const [zohoStatus, setZohoStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const submissionIdRef = useRef("");
-  const [zohoResult, setZohoResult] = useState<{ contactId?: string; accountId?: string; dealId?: string; opportunityNumber?: string | null; sheetRowAdded?: boolean; errors?: string[] } | null>(null);
+  const [zohoResult, setZohoResult] = useState<{ contactId?: string; accountId?: string; dealId?: string; opportunityNumber?: string | null; errors?: string[] } | null>(null);
   const [zohoEnabled, setZohoEnabled] = useState<boolean | null>(null);
   const [zohoLink, setZohoLink] = useState<{
     usesOrgToken: boolean;
@@ -905,7 +919,20 @@ export default function PricingCalculator() {
     restoringDraftRef.current = true;
     setCustomer(saved.customer);
     setAddress(saved.address);
-    setCityStateZip(saved.cityStateZip);
+    if (
+      typeof saved.installationCity === "string"
+      || typeof saved.installationState === "string"
+      || typeof saved.installationZip === "string"
+    ) {
+      setInstallationCity(saved.installationCity || "");
+      setInstallationState(installationStateForDeal(saved.installationState) || DEFAULT_INSTALLATION_STATE);
+      setInstallationZip(zipDigits(saved.installationZip));
+    } else {
+      const legacy = placeFromLegacyCityStateZip(saved.cityStateZip);
+      setInstallationCity(legacy.city);
+      setInstallationState(legacy.state || DEFAULT_INSTALLATION_STATE);
+      setInstallationZip(zipDigits(legacy.zip));
+    }
     setPhone(saved.phone);
     setEmail(saved.email);
     setExistingContactId(saved.existingContactId);
@@ -963,7 +990,9 @@ export default function PricingCalculator() {
     }
     const timer = setTimeout(() => {
       const draft: SavedDraft = {
-        customer, address, cityStateZip, phone, email, existingContactId,
+        customer, address, installationCity, installationState, installationZip,
+        cityStateZip: formatCityStateZip({ city: installationCity, state: installationState, zip: installationZip }),
+        phone, email, existingContactId,
         jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
         contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
         opportunityName, opportunityNameTouched, minDim, rows,
@@ -978,7 +1007,7 @@ export default function PricingCalculator() {
     }, 1500);
     return () => clearTimeout(timer);
   }, [
-    customer, address, cityStateZip, phone, email, existingContactId,
+    customer, address, installationCity, installationState, installationZip, phone, email, existingContactId,
     jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
     contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
     opportunityName, opportunityNameTouched, minDim, rows,
@@ -994,13 +1023,12 @@ export default function PricingCalculator() {
     const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : (nameParts[0] || "");
     const streetNumMatch = address.match(/^\s*(\d+)/);
     const streetNum = streetNumMatch ? streetNumMatch[1] : "";
-    const parsedCsz = parseCityStateZip(cityStateZip);
-    const city = parsedCsz.city;
-    const state = parsedCsz.state;
+    const city = installationCity.trim();
+    const state = stateAbbreviation(installationState);
     const monYY = new Date().toLocaleDateString("en-US", { month: "short", year: "2-digit" }).replace(" ", "").toUpperCase();
     const nameOrCompany = jobType === "Commercial" && companyName.trim() ? companyName.trim() : lastName;
     return [nameOrCompany, streetNum, city, state, monYY].filter(Boolean).join(" ");
-  }, [customer, address, cityStateZip, jobType, companyName]);
+  }, [customer, address, installationCity, installationState, jobType, companyName]);
 
   // Auto-fill the Opportunity Name with the suggestion, but only while the
   // rep hasn't manually edited it — once they type in that field directly,
@@ -1125,8 +1153,15 @@ export default function PricingCalculator() {
       };
     }).filter(Boolean);
 
+    const cityStateZip = formatCityStateZip({
+      city: installationCity,
+      state: installationState,
+      zip: installationZip,
+    });
     return {
-      customer, address, cityStateZip, phone, email,
+      customer, address, cityStateZip,
+      installationCity, installationState, installationZip,
+      phone, email,
       userName: user?.name || "",
       userLoc: user?.loc || "",
       date: new Date().toLocaleDateString(),
@@ -1173,7 +1208,7 @@ export default function PricingCalculator() {
       opportunityStage,
     };
   }, [
-    rows, lineCalcs, totals, customer, address, cityStateZip, phone, email, user, minDim,
+    rows, lineCalcs, totals, customer, address, installationCity, installationState, installationZip, phone, email, user, minDim,
     jobType, companyName, companyAddress, companyCityStateZip, companyPhone, companyEmail,
     contactPersonName, contactPersonPhone, contactPersonEmail, contactBillingAddress, contactBillingCityStateZip,
     effectiveOpportunityName, installOnly, opportunityStage,
@@ -1200,10 +1235,19 @@ export default function PricingCalculator() {
     downloadFile(filename, html, "text/html");
   }
 
+  function applyInstallationPlace(legacy: string) {
+    const place = placeFromLegacyCityStateZip(legacy);
+    setInstallationCity(place.city);
+    setInstallationState(place.state || DEFAULT_INSTALLATION_STATE);
+    setInstallationZip(zipDigits(place.zip));
+  }
+
   function resetJob() {
     setCustomer("");
     setAddress("");
-    setCityStateZip("");
+    setInstallationCity("");
+    setInstallationState(DEFAULT_INSTALLATION_STATE);
+    setInstallationZip("");
     setPhone("");
     setEmail("");
     setExistingContactId(null);
@@ -1347,6 +1391,9 @@ export default function PricingCalculator() {
           customer: proposalData.customer,
           address: proposalData.address,
           cityStateZip: proposalData.cityStateZip,
+          installationCity: proposalData.installationCity,
+          installationState: proposalData.installationState,
+          installationZip: proposalData.installationZip,
           phone: proposalData.phone,
           email: proposalData.email,
           date: proposalData.date,
@@ -1602,7 +1649,7 @@ export default function PricingCalculator() {
                     setJobType(c.isCommercial ? "Commercial" : "Residential");
                     setCustomer(c.name);
                     setAddress(c.installationAddress || "");
-                    setCityStateZip(c.installationCityStateZip || "");
+                    applyInstallationPlace(c.installationCityStateZip || "");
                     if (c.isCommercial && c.companyName) {
                       setCompanyName(c.companyName);
                     }
@@ -1643,7 +1690,7 @@ export default function PricingCalculator() {
                       setJobType("Residential");
                       setCustomer(c.name);
                       setAddress(c.address);
-                      setCityStateZip(c.cityStateZip);
+                      applyInstallationPlace(c.cityStateZip);
                       setPhone(c.phone);
                       setEmail(c.email);
                     }
@@ -1671,7 +1718,7 @@ export default function PricingCalculator() {
                     setJobType("Residential");
                     setCustomer(c.name);
                     setAddress(c.address);
-                    setCityStateZip(c.cityStateZip);
+                    applyInstallationPlace(c.cityStateZip);
                     setPhone(c.phone);
                     setEmail(c.email);
                     setExistingContactId(c.id);
@@ -1774,8 +1821,44 @@ export default function PricingCalculator() {
               />
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder={jobType === "Commercial" ? "Job / Installation address" : "Job address"} style={inputSt} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: gridCols(3), gap: 12, marginBottom: 12 }}>
-              <input value={cityStateZip} onChange={(e) => setCityStateZip(e.target.value)} placeholder="City, State, ZIP" style={inputSt} />
+            <div style={{ marginBottom: 12 }}>
+              <input
+                value={installationCity}
+                onChange={(e) => setInstallationCity(e.target.value)}
+                placeholder="City"
+                autoComplete="address-level2"
+                style={inputSt}
+              />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 1fr) 140px", gap: 12, marginBottom: 12, alignItems: "start" }}>
+              <select
+                value={installationState}
+                onChange={(e) => setInstallationState(e.target.value)}
+                aria-label="State"
+                style={{ ...inputSt, boxSizing: "border-box", height: 40 }}
+              >
+                {INSTALLATION_STATES.map((stateName) => (
+                  <option key={stateName} value={stateName}>{stateName}</option>
+                ))}
+              </select>
+              <div style={{ minHeight: 56 }}>
+                <input
+                  value={installationZip}
+                  onChange={(e) => setInstallationZip(zipDigits(e.target.value))}
+                  placeholder="ZIP"
+                  aria-label="ZIP"
+                  inputMode="numeric"
+                  autoComplete="postal-code"
+                  maxLength={5}
+                  pattern="[0-9]{5}"
+                  style={{ ...inputSt, boxSizing: "border-box", height: 40 }}
+                />
+                {installationZip.length > 0 && installationZip.length < 5 && (
+                  <p style={{ fontSize: 10, color: "#e04d46", margin: "4px 0 0" }}>5 digits</p>
+                )}
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: gridCols(2), gap: 12, marginBottom: 12 }}>
               <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" style={inputSt} />
               <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" style={inputSt} />
             </div>
@@ -2708,9 +2791,6 @@ export default function PricingCalculator() {
                       <div style={{ fontSize: 10, color: THEME.textMuted, marginTop: 4 }}>
                         Opportunity ID: {zohoResult.dealId}
                       </div>
-                    )}
-                    {zohoResult?.sheetRowAdded && (
-                      <div style={{ fontSize: 10, color: THEME.textMuted }}>Sheet row added ✅</div>
                     )}
                   </div>
                 )}

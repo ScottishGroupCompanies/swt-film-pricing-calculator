@@ -5,16 +5,14 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
  * Requested from accounts.zoho.com, which matches the US Books host
  * www.zohoapis.com/books/v3.
  *
- * ZohoSheet.workbooks.ALL is not a Zoho scope. Sheet's write scope is
- * ZohoSheet.dataAPI.UPDATE (https://www.zoho.com/sheet/help/api/v2/authorization.html).
  * CRM settings are not called on the quote path, so that scope is omitted.
- * The quote path does call CRM modules, the CRM user lookup, a Sheet row
- * append, and Books estimates, contacts, items, and salespersons.
+ * The quote path calls CRM modules, the CRM user lookup, and Books
+ * estimates, contacts, items, and salespersons. It does not write a Zoho
+ * Sheet row, so no Sheet scope is requested.
  */
 export const ZOHO_OAUTH_SCOPES = [
   "ZohoCRM.modules.ALL",
   "ZohoCRM.users.READ",
-  "ZohoSheet.dataAPI.UPDATE",
   "ZohoBooks.fullaccess.all",
 ].join(",");
 

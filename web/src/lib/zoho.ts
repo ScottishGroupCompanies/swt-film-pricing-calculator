@@ -11,7 +11,6 @@
  * - ZOHO_CLIENT_SECRET — from Zoho API Console
  * - ZOHO_REFRESH_TOKEN — generated via OAuth grant flow
  * - ZOHO_CRM_API_BASE  — e.g. https://www.zohoapis.com/crm/v2 (depends on datacenter)
- * - ZOHO_SHEET_API_BASE — e.g. https://sheet.zoho.com/api/v2
  * - ZOHO_ACCOUNTS_URL  — e.g. https://accounts.zoho.com/oauth/v2/token
  */
 
@@ -23,10 +22,11 @@ import type { BooksCustomerLinkClient, LinkedBooksCustomer } from "./booksCustom
 import { booksLineItemBody } from "./booksEstimatePayload";
 import { createHash } from "node:crypto";
 import { singleFlight, zohoFetch } from "./zohoTransport";
-import { booksSalespersonRows, matchBooksSalesperson, stageValueToSend } from "@/config/reps";
+import { booksSalespersonRows, matchBooksSalesperson } from "@/config/reps";
+import { buildDealRecordPayload, contactMailingStateFields, formatCrmWriteFailure, type CrmWriteRow } from "./dealRecord";
 import { zohoCallAuth } from "./zohoCallContext";
 import { ZohoReconnectError, connectOAuthClient, orgOAuthClient, zohoAccountsOrigin, zohoRefreshIsRevoked } from "./zohoOAuth";
-import { crmOwner, resolveOpportunityStage } from "./opportunityStage";
+import { crmOwner } from "./opportunityStage";
 import { matchUserIdByEmail } from "./zohoOwners";
 
 export {
@@ -44,7 +44,6 @@ export interface ZohoConfig {
   refreshToken: string;
   accountsUrl: string;
   crmApiBase: string;
-  sheetApiBase: string;
   booksApiBase: string;
   booksOrgId: string | null;
 }
@@ -59,7 +58,6 @@ export function getZohoConfig(): ZohoConfig {
 
   const accountsUrl = process.env.ZOHO_ACCOUNTS_URL || `https://accounts.zoho.${datacenter}/oauth/v2/token`;
   const crmApiBase = process.env.ZOHO_CRM_API_BASE || `https://www.zohoapis.${datacenter}/crm/v2`;
-  const sheetApiBase = process.env.ZOHO_SHEET_API_BASE || `https://sheet.zoho.${datacenter}/api/v2`;
   const booksApiBase = process.env.ZOHO_BOOKS_API_BASE || `https://www.zohoapis.${datacenter}/books/v3`;
   const booksOrgId = process.env.ZOHO_BOOKS_ORG_ID || null;
 
@@ -69,7 +67,7 @@ export function getZohoConfig(): ZohoConfig {
     );
   }
 
-  return { clientId, clientSecret, refreshToken, accountsUrl, crmApiBase, sheetApiBase, booksApiBase, booksOrgId };
+  return { clientId, clientSecret, refreshToken, accountsUrl, crmApiBase, booksApiBase, booksOrgId };
 }
 
 // ─── Token Management ────────────────────────────────────────────────────
@@ -241,7 +239,7 @@ export async function searchContact(name: string, email?: string): Promise<ZohoC
   // contacts sync" Books setting — see submit-pricing/route.ts).
   const result = await crmApiCall(
     "GET",
-    `/Contacts/search?criteria=${encodeURIComponent(criteria)}&fields=First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_Zip,Account_Name`
+    `/Contacts/search?criteria=${encodeURIComponent(criteria)}&fields=First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_State1,Mailing_Zip,Account_Name`
   ) as { data?: ZohoCRMRecord[] };
   return result?.data?.[0] ?? null;
 }
@@ -253,7 +251,7 @@ export async function searchContact(name: string, email?: string): Promise<ZohoC
  */
 export async function searchContactsFuzzy(query: string, limit = 10): Promise<ZohoCRMRecord[]> {
   if (!query || query.trim().length < 2) return [];
-  const fields = "First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_Zip,Account_Name";
+  const fields = "First_Name,Last_Name,Email,Phone,Mobile,Mailing_Street,Mailing_City,Mailing_State,Mailing_State1,Mailing_Zip,Account_Name";
   const result = await crmApiCall(
     "GET",
     `/Contacts/search?word=${encodeURIComponent(query.trim())}&fields=${fields}&per_page=${limit}`
@@ -333,7 +331,7 @@ export function buildContactRecord(contact: {
   if (contact.phone) record.Phone = contact.phone;
   if (contact.mailingStreet) record.Mailing_Street = contact.mailingStreet;
   if (contact.mailingCity) record.Mailing_City = contact.mailingCity;
-  if (contact.mailingState) record.Mailing_State = contact.mailingState;
+  Object.assign(record, contactMailingStateFields(contact.mailingState));
   if (contact.mailingZip) record.Mailing_Zip = contact.mailingZip;
   if (contact.accountId) record.Account_Name = { id: contact.accountId };
   const contactOwner = crmOwner(contact.ownerZohoUserId);
@@ -427,13 +425,14 @@ export async function createAccount(account: {
 
 /**
  * Deal payload. Stage is the picklist display value (Discovery, not
- * Qualification). Owner is the logged-in rep's Zoho user id.
+ * Qualification). Installation_State is the full state name. Owner is the
+ * logged-in rep's Zoho user id. See buildDealRecordPayload.
  */
 export function buildDealRecord(deal: {
   dealName: string;
   contactId?: string;
   accountId?: string;
-  amount: number;
+  amount: number | string | null;
   stage?: string;
   description?: string;
   userName?: string;
@@ -443,23 +442,10 @@ export function buildDealRecord(deal: {
   installationCity?: string;
   installationState?: string;
   installationZip?: string;
+  closingDate?: string;
+  installationNotes?: string;
 }): ZohoCRMRecord {
-  const record: ZohoCRMRecord = {
-    Deal_Name: deal.dealName,
-    Amount: deal.amount,
-    Stage: stageValueToSend(resolveOpportunityStage(deal.stage)),
-  };
-  if (deal.contactId) record.Contact_Name = { id: deal.contactId };
-  if (deal.accountId) record.Account_Name = { id: deal.accountId };
-  if (deal.description) record.Description = deal.description;
-  if (deal.jobType) record.Type = deal.jobType;
-  if (deal.installationStreet) record.Installation_Street = deal.installationStreet;
-  if (deal.installationCity) record.Installation_City = deal.installationCity;
-  if (deal.installationState) record.Installation_State = deal.installationState;
-  if (deal.installationZip) record.Installation_Zip = deal.installationZip;
-  const dealOwner = crmOwner(deal.ownerZohoUserId);
-  if (dealOwner) record.Owner = dealOwner;
-  return record;
+  return buildDealRecordPayload(deal);
 }
 
 /**
@@ -473,7 +459,7 @@ export async function createDeal(deal: {
   dealName: string;
   contactId?: string;
   accountId?: string; // Commercial: real Zoho Account record id (Deal.Account_Name lookup)
-  amount: number;
+  amount: number | string | null;
   stage?: string;
   description?: string;
   userName?: string;
@@ -483,16 +469,19 @@ export async function createDeal(deal: {
   installationCity?: string;
   installationState?: string;
   installationZip?: string;
+  closingDate?: string;
+  installationNotes?: string;
 }): Promise<{ id: string; record: ZohoCRMRecord; opportunityNumber: string | null }> {
   const record = buildDealRecord(deal);
   const result = await crmApiCall("POST", "/Deals", { data: [record] }) as {
     data?: { details?: { id?: string }; message?: string; code?: string; status?: string }[];
   };
-  const row = result?.data?.[0];
+  const row = result?.data?.[0] as ({ details?: { id?: string } } & CrmWriteRow) | undefined;
   const id = row?.details?.id;
   if (!id) {
-    const why = [row?.code, row?.message].filter(Boolean).join(": ") || "no ID returned";
-    throw new Error(`Failed to create deal: ${why}`);
+    const failure = formatCrmWriteFailure("Failed to create deal", row);
+    console.error(failure);
+    throw new Error(failure);
   }
 
   // Fetch the full record back — auto-number fields are populated by Zoho
@@ -703,53 +692,6 @@ export async function createGenericEstimateProduct(): Promise<string> {
   const id = result?.data?.[0]?.details?.id;
   if (!id) throw new Error("Failed to create generic product: no ID returned");
   return id;
-}
-
-// ─── Sheet API ───────────────────────────────────────────────────────────
-
-/**
- * Make an authenticated call to Zoho Sheet API
- */
-export async function sheetApiCall(
-  method: "GET" | "POST" | "PUT" | "DELETE",
-  path: string,
-  body?: unknown
-): Promise<unknown> {
-  const config = getZohoConfig();
-  const token = await getAccessToken();
-  const headers: Record<string, string> = {
-    "Authorization": `Zoho-oauthtoken ${token}`,
-  };
-  if (body) headers["Content-Type"] = "application/json";
-  const result = await zohoFetch({
-    method,
-    url: `${config.sheetApiBase}${path}`,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    idempotent: method === "GET",
-  });
-  return result.data;
-}
-
-/**
- * Append a row of pricing data to a Zoho Sheet
- * 
- * @param workbookId — Zoho Sheet workbook ID (env: ZOHO_SHEET_WORKBOOK_ID)
- * @param worksheetName — name of the worksheet/tab (env: ZOHO_SHEET_WORKSHEET_NAME)
- * @param rowData — key-value pairs for the row
- */
-export async function appendSheetRow(
-  workbookId: string,
-  worksheetName: string,
-  rowData: Record<string, string | number>
-): Promise<void> {
-  // Zoho Sheet API expects row data as an array of values
-  // The column order should match the worksheet headers
-  const values = Object.values(rowData);
-  
-  await sheetApiCall("POST", `/workbooks/${workbookId}/worksheets/${encodeURIComponent(worksheetName)}/rows`, {
-    row_array: [values],
-  });
 }
 
 // ─── Zoho Books API (Estimates with real line items) ────────────────────
@@ -1239,7 +1181,6 @@ export interface ZohoHealthStatus {
   configured: boolean;
   missingVars: string[];
   crmReachable: boolean | null;
-  sheetReachable: boolean | null;
   tokenValid: boolean | null;
   error?: string;
 }
@@ -1256,7 +1197,6 @@ export async function healthCheck(): Promise<ZohoHealthStatus> {
       configured: false,
       missingVars,
       crmReachable: null,
-      sheetReachable: null,
       tokenValid: null,
       error: "Missing required environment variables",
     };
@@ -1283,7 +1223,6 @@ export async function healthCheck(): Promise<ZohoHealthStatus> {
       configured: true,
       missingVars: [],
       crmReachable,
-      sheetReachable: null, // Sheet requires a workbook ID to test
       tokenValid,
     };
   } catch (e) {
@@ -1291,7 +1230,6 @@ export async function healthCheck(): Promise<ZohoHealthStatus> {
       configured: true,
       missingVars: [],
       crmReachable: false,
-      sheetReachable: null,
       tokenValid: false,
       error: e instanceof Error ? e.message : String(e),
     };

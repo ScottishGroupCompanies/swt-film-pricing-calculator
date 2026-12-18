@@ -1,6 +1,6 @@
 # Zoho Integration Setup Guide
 
-This guide walks you through setting up Zoho API credentials so the SWT Pricing Calculator can submit pricing data to Zoho CRM + Zoho Sheet and email reps automatically.
+This guide walks you through setting up Zoho API credentials so the SWT Pricing Calculator can submit a quote to Zoho CRM (Contact, Account, and Opportunity) and create a Zoho Books estimate. It does not write a Zoho Sheet row.
 
 ---
 
@@ -26,7 +26,7 @@ Zoho uses OAuth 2.0. You need a refresh token (lasts indefinitely) to generate a
 1. In the API Console, go to **"Self-Client"** tab
 2. In the **"Scope"** field, paste:
    ```
-   ZohoCRM.modules.contacts.CREATE,ZohoCRM.modules.deals.CREATE,ZohoCRM.modules.notes.CREATE,ZohoCRM.modules.contacts.READ,ZohoSheet.dataAPI.UPDATE
+   ZohoCRM.modules.ALL,ZohoCRM.users.READ,ZohoBooks.fullaccess.all
    ```
 3. Set **Expiry Time** to `1000000` minutes (max)
 4. Click **"View Token"**
@@ -36,7 +36,7 @@ Zoho uses OAuth 2.0. You need a refresh token (lasts indefinitely) to generate a
 
 1. Open this URL in your browser (replace `CLIENT_ID`):
    ```
-   https://accounts.zoho.com/oauth/v2/auth?scope=ZohoCRM.modules.contacts.CREATE,ZohoCRM.modules.deals.CREATE,ZohoCRM.modules.notes.CREATE,ZohoCRM.modules.contacts.READ,ZohoSheet.dataAPI.UPDATE&client_id=CLIENT_ID&response_type=code&access_type=offline&redirect_uri=https://api-console.zoho.com/redirect
+   https://accounts.zoho.com/oauth/v2/auth?scope=ZohoCRM.modules.ALL,ZohoCRM.users.READ,ZohoBooks.fullaccess.all&client_id=CLIENT_ID&response_type=code&access_type=offline&redirect_uri=https://api-console.zoho.com/redirect
    ```
 2. Click **"Accept"**
 3. Copy the authorization code from the redirect URL
@@ -53,13 +53,9 @@ Zoho uses OAuth 2.0. You need a refresh token (lasts indefinitely) to generate a
 
 ---
 
-## Step 3: Find Your Zoho Sheet Workbook ID
+## Step 3: Zoho Sheet
 
-1. Open **Zoho Sheet** (sheet.zoho.com)
-2. Create or open the workbook where you want pricing rows stored
-3. Look at the URL: `https://sheet.zoho.com/open/[WORKBOOK_ID]`
-4. Copy the workbook ID (the alphanumeric string)
-5. Note the worksheet/tab name (e.g., "Pricing", "Sheet1")
+Send to Zoho does not append a pricing row to a Zoho Sheet. Do not set `ZOHO_SHEET_WORKBOOK_ID`, `ZOHO_SHEET_WORKSHEET_NAME`, or `ZOHO_SHEET_API_BASE`. If those variables are still on the Vercel project, delete them. They are unused.
 
 ---
 
@@ -95,8 +91,6 @@ Use your email provider's SMTP settings. Common ones:
    ZOHO_CLIENT_ID=1000.XXXXXXXXXXXXXXXX
    ZOHO_CLIENT_SECRET=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
    ZOHO_REFRESH_TOKEN=1000.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-   ZOHO_SHEET_WORKBOOK_ID=abc123def456
-   ZOHO_SHEET_WORKSHEET_NAME=Pricing
    SMTP_HOST=smtp.gmail.com
    SMTP_PORT=587
    SMTP_USER=your_email@gmail.com
@@ -127,12 +121,10 @@ Use your email provider's SMTP settings. Common ones:
 4. You should see a **"📤 Submit to Zoho CRM"** button in the sidebar
 5. Click it — you should see:
    - "Submitting to Zoho…"
-   - "✅ Submitted to Zoho CRM!" with Deal ID
-   - "Sheet row added ✅"
-   - "Email sent to [designer name]"
+   - "✅ Sent to Zoho Opportunities!" with the Opportunity ID
 6. Check Zoho CRM — a new Contact and Deal should appear
-7. Check Zoho Sheet — a new row should be appended
-8. Check the rep's email — a notification should arrive
+7. Fill Out Estimate — a Zoho Books estimate should appear under that rep
+8. Check the rep's email — a notification should arrive if that route is used
 
 ---
 
@@ -153,9 +145,6 @@ Use your email provider's SMTP settings. Common ones:
 ### Email not sending
 - Check SMTP credentials. For Gmail, you MUST use an App Password, not your regular password.
 
-### Sheet row not adding
-- Verify the Workbook ID and Worksheet name match exactly what's in Zoho Sheet.
-
 ---
 
 ## API Scopes Reference
@@ -167,7 +156,7 @@ Use your email provider's SMTP settings. Common ones:
 | `ZohoCRM.modules.deals.CREATE` | Create deals/opportunities |
 | `ZohoCRM.modules.notes.CREATE` | Add notes to deals |
 | `ZohoCRM.users.READ` | Look up a CRM user id by email (deal owner) |
-| `ZohoSheet.dataAPI.UPDATE` | Append rows to Zoho Sheet |
+| `ZohoBooks.fullaccess.all` | Create the Books estimate for the opportunity |
 
 ---
 

@@ -18,10 +18,10 @@ test("a missing deal error is added when the failure was swallowed", () => {
   assert.match(result.errors[0] || "", /did not create an opportunity/);
 });
 
-test("an opportunity is a success even if a later sheet warning exists", () => {
+test("an opportunity is a success even if a later note warning exists", () => {
   const result = zohoSubmitResult({
     dealId: "deal-1",
-    errors: ["ZOHO_SHEET_WORKBOOK_ID not configured — skipping sheet row"],
+    errors: ["Note creation failed: Zoho took too long to answer."],
   });
   assert.equal(result.success, true);
   assert.equal(result.status, 200);

@@ -26,7 +26,6 @@ interface EmailRepRequest {
   dealId?: string | null;
   contactId?: string | null;
   total: number;
-  sheetRowAdded: boolean;
 }
 
 let transporter: Transporter | null = null;
@@ -112,7 +111,6 @@ export async function POST(request: NextRequest) {
               <tr><td style="padding: 4px 0; color: #888;">Customer</td><td style="padding: 4px 0; font-weight: 500;">${body.customer}</td></tr>
               <tr><td style="padding: 4px 0; color: #888;">Total</td><td style="padding: 4px 0; font-weight: 500;">$${body.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>
               ${body.dealId ? `<tr><td style="padding: 4px 0; color: #888;">Deal ID</td><td style="padding: 4px 0; font-family: monospace; font-size: 12px;">${body.dealId}</td></tr>` : ""}
-              ${body.sheetRowAdded ? `<tr><td style="padding: 4px 0; color: #888;">Sheet</td><td style="padding: 4px 0;">✅ Pricing row added to Zoho Sheet</td></tr>` : ""}
             </table>
           </div>
 
@@ -137,7 +135,6 @@ Job Summary:
   Customer: ${body.customer}
   Total: $${body.total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
   ${body.dealId ? `Deal ID: ${body.dealId}` : ""}
-  ${body.sheetRowAdded ? "Pricing row added to Zoho Sheet ✅" : ""}
 
 Once you've reviewed and confirmed everything looks good, please update the pricing confirmation in the shared sheet. This will trigger invoice creation automatically.
 

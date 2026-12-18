@@ -63,7 +63,7 @@ async function formatContact(c: ZohoCRMRecord): Promise<SearchResult> {
 
   const cityStateZip = splitCityStateZip(
     (c.Mailing_City as string) || "",
-    (c.Mailing_State as string) || "",
+    (c.Mailing_State1 as string) || (c.Mailing_State as string) || "",
     (c.Mailing_Zip as string) || ""
   );
 
