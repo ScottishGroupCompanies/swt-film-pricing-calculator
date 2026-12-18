@@ -1,0 +1,222 @@
+/**
+ * Deal create payload for Zoho CRM.
+ *
+ * Live Deals field metadata (GET /crm/v2/settings/fields?module=Deals) and
+ * the Standard layout:
+ * - Installation_State is a picklist of full state names. "CO" is rejected
+ *   with INVALID_DATA. Display and actual values are the same ("Colorado").
+ * - Type display values Residential and Commercial are what existing deals
+ *   store. The picklist actual values (Supplier, Vendor) are the old names.
+ * - Stage display values are Discovery, DNQ, Proposal, Closed Won, Closed Lost.
+ * - Deal_Name is 120 characters. Other single-line text is 255.
+ *   Description is a large textarea (32000).
+ * - Amount is a currency (json double). A string or NaN is INVALID_DATA.
+ * - Closing_Date must be YYYY-MM-DD when it is sent.
+ * - Contact_Name, Account_Name, and Owner are lookups: { id } with a
+ *   numeric id. An empty id is omitted.
+ */
+
+import { stageValueToSend } from "../config/reps.ts";
+import { resolveOpportunityStage } from "./opportunityStage.ts";
+
+export const DEAL_NAME_MAX_LENGTH = 120;
+export const DEAL_SINGLE_LINE_MAX_LENGTH = 255;
+export const DEAL_DESCRIPTION_MAX_LENGTH = 32000;
+/** Installation_Notes is a small textarea. Confirmed length 2000. */
+export const DEAL_INSTALLATION_NOTES_MAX_LENGTH = 2000;
+
+/** Installation_State picklist, excluding "-None-". No District of Columbia. */
+const INSTALLATION_STATE_BY_ABBR: Record<string, string> = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
+  CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia",
+  HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa",
+  KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+  MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi",
+  MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
+  NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina",
+  ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania",
+  RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee",
+  TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington",
+  WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
+};
+
+const INSTALLATION_STATE_NAMES = new Map(
+  Object.values(INSTALLATION_STATE_BY_ABBR).map((name) => [name.toLowerCase(), name]),
+);
+
+export interface DealRecordInput {
+  dealName: string;
+  contactId?: string | null;
+  accountId?: string | null;
+  amount: unknown;
+  stage?: string;
+  description?: string;
+  ownerZohoUserId?: string | null;
+  jobType?: string | null;
+  installationStreet?: string | null;
+  installationCity?: string | null;
+  installationState?: string | null;
+  installationZip?: string | null;
+  /** Quote date. Stored only when it becomes a real YYYY-MM-DD. */
+  closingDate?: string | null;
+  now?: Date;
+  /**
+   * Optional Installation_Notes. Blank text is omitted. Open PR #19 builds
+   * the film-size text and can pass it here. This payload does not invent
+   * that text.
+   */
+  installationNotes?: string | null;
+}
+
+export interface CrmWriteRow {
+  code?: string;
+  message?: string;
+  status?: string;
+  details?: unknown;
+}
+
+/** Full state name from the Installation_State picklist, or nothing. */
+export function installationStateForDeal(value?: string | null): string | undefined {
+  const raw = (value ?? "").replace(/\s+/g, " ").trim();
+  if (!raw || raw === "-None-") return undefined;
+  const fromAbbr = INSTALLATION_STATE_BY_ABBR[raw.toUpperCase()];
+  if (fromAbbr) return fromAbbr;
+  return INSTALLATION_STATE_NAMES.get(raw.toLowerCase());
+}
+
+/** Currency double. Strings like "1,250.50" are accepted. NaN is omitted. */
+export function dealAmount(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string") {
+    const trimmed = value.trim().replace(/[$,]/g, "");
+    if (!trimmed) return undefined;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/** Lookup id. Blank, non-numeric, and the words null/undefined are omitted. */
+export function crmLookup(id?: string | null): { id: string } | undefined {
+  const trimmed = (id ?? "").trim();
+  if (!/^[0-9]+$/.test(trimmed)) return undefined;
+  return { id: trimmed };
+}
+
+/**
+ * Closing_Date. A calendar date already in YYYY-MM-DD is kept. A US
+ * M/D/YYYY quote date is converted. Anything else becomes today's date
+ * in America/Denver, which is YYYY-MM-DD and never the browser's
+ * toLocaleDateString().
+ */
+export function closingDateForDeal(value?: string | null, now: Date = new Date()): string {
+  const trimmed = (value ?? "").trim();
+  const iso = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso && isRealDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))) {
+    return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  }
+  const us = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (us && isRealDate(Number(us[3]), Number(us[1]), Number(us[2]))) {
+    return `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`;
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+export function buildDealRecordPayload(deal: DealRecordInput): { [key: string]: unknown } {
+  const record: { [key: string]: unknown } = {
+    Deal_Name: clipSingleLine(deal.dealName, DEAL_NAME_MAX_LENGTH) || "Window Film",
+    Stage: stageValueToSend(resolveOpportunityStage(deal.stage)),
+    Closing_Date: closingDateForDeal(deal.closingDate, deal.now),
+  };
+
+  const amount = dealAmount(deal.amount);
+  if (amount != null) record.Amount = amount;
+
+  const contact = crmLookup(deal.contactId);
+  if (contact) record.Contact_Name = contact;
+  const account = crmLookup(deal.accountId);
+  if (account) record.Account_Name = account;
+  const owner = crmLookup(deal.ownerZohoUserId);
+  if (owner) record.Owner = owner;
+
+  const jobType = dealType(deal.jobType);
+  if (jobType) record.Type = jobType;
+
+  const street = clipSingleLine(deal.installationStreet, DEAL_SINGLE_LINE_MAX_LENGTH);
+  if (street) record.Installation_Street = street;
+  const city = clipSingleLine(deal.installationCity, DEAL_SINGLE_LINE_MAX_LENGTH);
+  if (city) record.Installation_City = city;
+  const state = installationStateForDeal(deal.installationState);
+  if (state) record.Installation_State = state;
+  const zip = clipSingleLine(deal.installationZip, DEAL_SINGLE_LINE_MAX_LENGTH);
+  if (zip) record.Installation_Zip = zip;
+
+  const description = clipDescription(deal.description);
+  if (description) record.Description = description;
+
+  const notes = clipNotes(deal.installationNotes);
+  if (notes) record.Installation_Notes = notes;
+
+  return record;
+}
+
+/**
+ * Text shown to the rep, plus the field Zoho named. `details` is Zoho's
+ * object (api_name, expected_data_type, and the rest) so the next failure
+ * does not collapse to "invalid data".
+ */
+export function formatCrmWriteFailure(action: string, row?: CrmWriteRow | null): string {
+  const code = (row?.code ?? "").trim();
+  const message = (row?.message ?? "").trim();
+  const summary = [code, message].filter(Boolean).join(": ") || "no ID returned";
+  const details = row?.details;
+  const detailRecord = details && typeof details === "object" ? details as { [key: string]: unknown } : null;
+  const apiName = typeof detailRecord?.api_name === "string" ? detailRecord.api_name : "";
+  const expected = typeof detailRecord?.expected_data_type === "string" ? detailRecord.expected_data_type : "";
+  const field = apiName ? ` field ${apiName}` : "";
+  const expectedText = expected ? ` expected ${expected}` : "";
+  const detailText = details != null ? ` details ${JSON.stringify(details)}` : "";
+  return `${action}: ${summary}${field}${expectedText}${detailText}`;
+}
+
+function dealType(value?: string | null): "Residential" | "Commercial" | undefined {
+  const trimmed = (value ?? "").trim().toLowerCase();
+  if (trimmed === "residential") return "Residential";
+  if (trimmed === "commercial") return "Commercial";
+  return undefined;
+}
+
+function clipSingleLine(value: string | null | undefined, max: number): string {
+  const text = (value ?? "").replace(/[\r\n]+/g, " ").replace(/[ \t]+/g, " ").trim();
+  if (!text) return "";
+  return text.length > max ? text.slice(0, max).trim() : text;
+}
+
+function clipDescription(value?: string | null): string {
+  const text = (value ?? "").replace(/\r\n/g, "\n").trim();
+  if (!text) return "";
+  return text.length > DEAL_DESCRIPTION_MAX_LENGTH ? text.slice(0, DEAL_DESCRIPTION_MAX_LENGTH) : text;
+}
+
+function clipNotes(value?: string | null): string {
+  const text = (value ?? "").replace(/\r\n/g, "\n").trim();
+  if (!text) return "";
+  return text.length > DEAL_INSTALLATION_NOTES_MAX_LENGTH
+    ? text.slice(0, DEAL_INSTALLATION_NOTES_MAX_LENGTH)
+    : text;
+}
+
+function isRealDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}

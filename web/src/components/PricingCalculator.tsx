@@ -846,7 +846,7 @@ export default function PricingCalculator() {
   const [chargedToClient, setChargedToClient] = useState<string>("");
   const [zohoStatus, setZohoStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const submissionIdRef = useRef("");
-  const [zohoResult, setZohoResult] = useState<{ contactId?: string; accountId?: string; dealId?: string; opportunityNumber?: string | null; sheetRowAdded?: boolean; errors?: string[] } | null>(null);
+  const [zohoResult, setZohoResult] = useState<{ contactId?: string; accountId?: string; dealId?: string; opportunityNumber?: string | null; errors?: string[] } | null>(null);
   const [zohoEnabled, setZohoEnabled] = useState<boolean | null>(null);
   const [zohoLink, setZohoLink] = useState<{
     usesOrgToken: boolean;
@@ -2708,9 +2708,6 @@ export default function PricingCalculator() {
                       <div style={{ fontSize: 10, color: THEME.textMuted, marginTop: 4 }}>
                         Opportunity ID: {zohoResult.dealId}
                       </div>
-                    )}
-                    {zohoResult?.sheetRowAdded && (
-                      <div style={{ fontSize: 10, color: THEME.textMuted }}>Sheet row added ✅</div>
                     )}
                   </div>
                 )}

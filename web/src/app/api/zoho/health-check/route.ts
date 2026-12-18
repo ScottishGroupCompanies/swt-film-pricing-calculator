@@ -19,7 +19,6 @@ export async function GET() {
     configured,
     missingVars: [] as string[],
     crmReachable: null,
-    sheetReachable: null,
     tokenValid: null,
   });
 }

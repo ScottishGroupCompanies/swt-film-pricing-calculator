@@ -69,10 +69,9 @@ test("the authorize URL asks for offline access and does not carry the client se
   assert.deepEqual(ZOHO_OAUTH_SCOPES.split(","), [
     "ZohoCRM.modules.ALL",
     "ZohoCRM.users.READ",
-    "ZohoSheet.dataAPI.UPDATE",
     "ZohoBooks.fullaccess.all",
   ]);
-  assert.equal(ZOHO_OAUTH_SCOPES.includes("workbooks"), false);
+  assert.equal(ZOHO_OAUTH_SCOPES.includes("ZohoSheet"), false);
   assert.equal(url.origin, "https://accounts.zoho.com");
 });
 

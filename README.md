@@ -111,8 +111,8 @@ After changes: `npm run build && vercel --prod`
 
 ### Phase 2 (next)
 - Sales rep login + job saving
-- Agent integration: store pricing data in Zoho Sheet
-- Agent creates prospect/opportunity in Zoho CRM
+- Agent creates the Zoho opportunity (Deal) and the Zoho Books estimate
+- Quotes are not written to a Zoho Sheet
 - Agent emails sales rep with confirmation request
 
 ### Phase 3 (future)

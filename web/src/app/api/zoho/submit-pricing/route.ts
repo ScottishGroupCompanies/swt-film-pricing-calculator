@@ -5,14 +5,16 @@
  * 1. Creates or finds a Contact in Zoho CRM
  * 2. Creates a Deal (Opportunity) linked to that contact
  * 3. Adds a note with full pricing breakdown
- * 4. Appends a row to Zoho Sheet with line-item data
- * 
- * Returns: { success, contactId, dealId, sheetRowAdded, errors[] }
+ *
+ * The Books estimate is a separate step (Fill Out Estimate). This route
+ * does not write a Zoho Sheet row.
+ *
+ * Returns: { success, contactId, dealId, errors[] }
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import {
-  searchContact, createContact, searchAccount, createAccount, createDeal, addNote, appendSheetRow,
+  searchContact, createContact, searchAccount, createAccount, createDeal, addNote,
   parseCityStateZip, getRecord, updateRecord, findCrmUserIdByEmail,
   type ZohoCRMRecord,
 } from "@/lib/zoho";
@@ -135,7 +137,6 @@ async function submitPricing(body: SubmitPricingRequest) {
       accountId: null as string | null,
       dealId: null as string | null,
       opportunityNumber: null as string | null,
-      sheetRowAdded: false,
       noteAdded: false,
       errors: [] as string[],
     };
@@ -368,6 +369,7 @@ async function submitPricing(body: SubmitPricingRequest) {
         installationCity: installCity,
         installationState: installState,
         installationZip: installZip,
+        closingDate: body.date,
       });
 
       results.dealId = dealResult.id;
@@ -383,53 +385,6 @@ async function submitPricing(body: SubmitPricingRequest) {
       }
     } catch (e) {
       results.errors.push(`Deal creation failed: ${quoteFailureText(e)}`);
-    }
-
-    // ── 4. Append row to Zoho Sheet ───────────────────────────────────
-    try {
-      const workbookId = process.env.ZOHO_SHEET_WORKBOOK_ID;
-      const worksheetName = process.env.ZOHO_SHEET_WORKSHEET_NAME || "Pricing";
-
-      if (workbookId) {
-        const rowData: Record<string, string | number> = {
-          Date: body.date,
-          Customer: body.customer,
-          Address: body.address,
-          City_State_Zip: body.cityStateZip || "",
-          Phone: body.phone || "",
-          Email: body.email || "",
-          User: body.userName,
-          Location: body.userLoc,
-          Total_SqFt_Actual: body.totalActual.toFixed(2),
-          Total_SqFt_Charged: body.totalCharged.toFixed(2),
-          Subtotal: body.subtotal.toFixed(2),
-          Min_Adjustment: body.minAdj.toFixed(2),
-          Film_Total: body.total.toFixed(2),
-          Discount: body.discount?.toFixed(2) || "",
-          Fee_Pct: body.feePct != null ? `${body.feePct}%` : "",
-          Fee_Amount: body.feeAmount?.toFixed(2) || "",
-          Total_Cost: body.totalCost?.toFixed(2) || body.total.toFixed(2),
-          Deposit: body.deposit?.toFixed(2) || "",
-          Balance_Due: body.balanceDue?.toFixed(2) || "",
-          Charged_to_Client: body.chargedToClient?.toFixed(2) || "",
-          Difference: body.difference.toFixed(2),
-          Highest_Pricing_Group: body.highestPg,
-          Commission_Rate: body.commRate != null ? `${(body.commRate * 100).toFixed(0)}%` : "",
-          Base_Commission: body.baseCommission?.toFixed(2) || "",
-          Over_Under_Commission: body.overUnderComm.toFixed(2),
-          Total_Commission: body.totalCommission?.toFixed(2) || "",
-          Num_Windows: body.lines.length,
-          Contact_ID: results.contactId || "",
-          Deal_ID: results.dealId || "",
-        };
-
-        await appendSheetRow(workbookId, worksheetName, rowData);
-        results.sheetRowAdded = true;
-      } else {
-        results.errors.push("ZOHO_SHEET_WORKBOOK_ID not configured — skipping sheet row");
-      }
-    } catch (e) {
-      results.errors.push(`Sheet append failed: ${quoteFailureText(e)}`);
     }
 
     // ── Result ────────────────────────────────────────────────────────
